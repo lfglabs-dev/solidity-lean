@@ -1,14 +1,11 @@
 import Lake
 open Lake DSL
 
-require evmyul from git
-  "https://github.com/lfglabs-dev/EVMYulLean.git" @ "36c20dd054723f9003b1c956bb793828c0d5c912"
-
--- The shared "language of composition": the interaction monad, Query/Answer,
--- OpenWorld, and ForwardRel, extracted verbatim from evm-compiler. Consumed as a
--- Lake path dependency (a sibling git repo); promote to a git URL later. A
--- hash-check (scripts/check_shared_interaction_hashes.py) guarantees its
--- Simulation sources stay byte-identical to evm-compiler's.
+-- Local checkout of lfglabs-dev/EVMYulLean@36c20dd plus the branch
+-- `lfg/solidcore-support` (adds `PersistentAccountState.codeBytes`,
+-- `State.accountCodeImage` and `MachineState.finishExternalCall`, none of which
+-- the package's own semantics read). Replace by a git pin once published.
+require evmyul from "../EVMYulLean-lfg"
 
 package «solidity-lean» where
   leanOptions := #[
@@ -19,7 +16,12 @@ package «solidity-lean» where
 @[default_target]
 lean_lib SolidCore where
 
--- PORT SPIKE: the 3 evm-interaction Simulation modules vendored verbatim.
+-- The shared "language of composition": the interaction monad, Query/Answer,
+-- OpenWorld, and ForwardRel from danrobinson/evm-interaction@c939817, vendored
+-- here because that package pins danrobinson/EVMYulLean. `Interaction` and
+-- `Outcome` are verbatim; `OpenWorld` differs only by the Batteries.RBMap ->
+-- Std.TreeMap migration of the pinned EVMYulLean (renamed lookups and
+-- re-proved map lemmas; statements unchanged up to those renames).
 lean_lib EvmInteraction where
   roots := #[`EvmInteraction]
   globs := #[`EvmInteraction.Simulation.Interaction,

@@ -13,13 +13,6 @@ The account data observable across the compiler's open external boundary.
 External code is deliberately represented only by bytes. In particular, an
 external account does not carry a Yul AST or any compiler provenance.
 -/
--- PORT SPIKE: lfglabs-dev EvmYul has no `Account.codeBytes` (danrobinson cd76848);
--- Yul accounts expose an EMPTY code image here.
-def accountCodeImage {τ : EvmYul.OperationType} (account : EvmYul.Account τ) : ByteArray :=
-  match τ with
-  | .EVM => account.code
-  | .Yul => ByteArray.empty
-
 structure OpenAccount where
   nonce : OpenWord
   balance : OpenWord
@@ -36,7 +29,7 @@ def ofAccount {τ : EvmYul.OperationType}
   balance := account.balance
   storage := account.storage
   transientStorage := account.tstorage
-  codeBytes := accountCodeImage account
+  codeBytes := EvmYul.State.accountCodeImage account
 
 def empty (account : OpenAccount) : Bool :=
   account.codeBytes.isEmpty &&
@@ -48,7 +41,7 @@ def ofYul (account : EvmYul.Account .Yul) : OpenAccount where
   balance := account.balance
   storage := account.storage
   transientStorage := account.tstorage
-  codeBytes := ByteArray.empty -- PORT SPIKE
+  codeBytes := account.codeBytes
 
 def ofEVM (account : EvmYul.Account .EVM) : OpenAccount where
   nonce := account.nonce
@@ -94,7 +87,7 @@ theorem ofAccount_updateStorage {τ : EvmYul.OperationType}
   cases τ <;>
     by_cases hZero : value == (default : EvmYul.UInt256) <;>
     simp [EvmYul.Account.updateStorage, hZero, ofAccount,
-      accountCodeImage]
+      EvmYul.State.accountCodeImage]
 
 theorem ofAccount_updateTransientStorage {τ : EvmYul.OperationType}
     (account : EvmYul.Account τ) (key value : EvmYul.UInt256) :
@@ -107,7 +100,7 @@ theorem ofAccount_updateTransientStorage {τ : EvmYul.OperationType}
   cases τ <;>
     by_cases hZero : value == (default : EvmYul.UInt256) <;>
     simp [EvmYul.Account.updateTransientStorage, hZero, ofAccount,
-      accountCodeImage]
+      EvmYul.State.accountCodeImage]
 
 /--
 Install code-erased account data into a legacy Yul account while retaining an
@@ -120,6 +113,7 @@ def toYul (account : OpenAccount)
   balance := account.balance
   storage := account.storage
   code := compatibilityCode
+  codeBytes := account.codeBytes
   tstorage := account.transientStorage
 
 def toEVM (account : OpenAccount) : EvmYul.Account .EVM where
@@ -127,14 +121,14 @@ def toEVM (account : OpenAccount) : EvmYul.Account .EVM where
   balance := account.balance
   storage := account.storage
   code := account.codeBytes
+  codeBytes := account.codeBytes
   tstorage := account.transientStorage
 
 @[simp] theorem ofYul_toYul (account : OpenAccount)
     (compatibilityCode : EvmYul.Yul.Ast.YulContract) :
     ofYul (account.toYul compatibilityCode) = account := by
-  -- PORT SPIKE: FALSE on the lfglabs fork (Yul accounts carry no byte image) unless
-  -- danrobinson/EVMYulLean cd76848 (`Account.codeBytes`) is upstreamed.
-  sorry
+  cases account
+  rfl
 
 @[simp] theorem ofEVM_toEVM (account : OpenAccount) :
     ofEVM account.toEVM = account := by
@@ -170,12 +164,28 @@ def extCodeHash {τ : EvmYul.OperationType}
       state.lookupAccount address |>.option ⟨0⟩
         (fun account =>
           .ofNat <| EvmYul.fromByteArrayBigEndian
-            (ffi.KEC (accountCodeImage account)))
+            (ffi.KEC (EvmYul.State.accountCodeImage account)))
     (next, result)
 
 theorem extCodeHash_evm (state : EvmYul.State .EVM) (value : EvmYul.UInt256) :
     extCodeHash state value = EvmYul.State.extCodeHash state value := by
-  sorry -- PORT SPIKE: proof needs repair for lfglabs UInt256/TreeMap API (not used by SolidCore)
+  have hEmpty :
+      (fun account : EvmYul.Account .EVM => emptyAccount account) =
+        EvmYul.Account.emptyAccount := by
+    funext account
+    simp only [emptyAccount, EvmYul.Account.emptyAccount, OpenAccount.empty,
+      OpenAccount.ofAccount_evm, OpenAccount.ofEVM, Bool.decide_and]
+    congr
+    simp
+  -- The pinned package hashes through `Account.codeHash`, which is the same
+  -- Keccak of the EVM byte image.
+  have hHash :
+      (fun account : EvmYul.Account .EVM =>
+        EvmYul.UInt256.ofNat
+          (EvmYul.fromByteArrayBigEndian (ffi.KEC (EvmYul.State.accountCodeImage account)))) =
+        EvmYul.Account.codeHash := rfl
+  simp only [extCodeHash, dead, EvmYul.State.extCodeHash,
+    EvmYul.State.dead, hEmpty, hHash, decide_true]
 
 def currentStorageValue {τ : EvmYul.OperationType}
     (state : EvmYul.State τ) (owner : EvmYul.AccountAddress)
@@ -227,7 +237,20 @@ theorem sstore_eq {τ : EvmYul.OperationType}
               (initialStorageValue state owner key)
               (currentStorageValue state owner key)
               value state.substate.refundBalance } := by
-  sorry -- PORT SPIKE: proof needs repair for lfglabs UInt256/TreeMap API (not used by SolidCore)
+  unfold EvmYul.State.sstore
+  dsimp only
+  congr 1
+  funext account
+  congr 1
+  simp [sstoreRefundBalance, initialStorageValue,
+    currentStorageValue]
+  have hStorage :
+      state.accountMap[state.executionEnv.codeOwner]!.1.storage =
+        state.accountMap[state.executionEnv.codeOwner]!.storage := by
+    rfl
+  rw [hStorage]
+  cases hInitial : state.σ₀[state.executionEnv.codeOwner]? <;>
+    simp [Option.option] <;> rfl
 
 end CodeErasedState
 
@@ -255,15 +278,110 @@ theorem ext_of_fields
   cases right
   simp_all
 
--- PORT SPIKE: Batteries.RBMap lemmas re-proved for Std.TreeMap; `mapVal_insert`
--- (unused by SolidCore) dropped.
-theorem find?_mapVal_const {α β γ : Type} {cmp : α → α → Ordering} [Std.TransCmp cmp]
+-- The account maps are `Std.TreeMap`s on the pinned package (the original
+-- statements were over `Batteries.RBMap`); the lemmas below are the same
+-- statements re-proved against `Std.DTreeMap.Internal.Impl`. `map` preserves
+-- the tree shape, so the equalities are structural, not merely extensional.
+section MapInsert
+open Std.DTreeMap.Internal Std.DTreeMap.Internal.Impl
+
+private theorem implConstGet?_map {α β γ : Type} [Ord α] (f : β → γ) (key : α) :
+    ∀ t : Std.DTreeMap.Internal.Impl α (fun _ => β),
+      Impl.Const.get? (t.map fun _ value => f value) key = (Impl.Const.get? t key).map f
+  | .leaf => rfl
+  | .inner _ k v l r => by
+      simp only [Impl.map, Impl.Const.get?]
+      split
+      · exact implConstGet?_map f key l
+      · exact implConstGet?_map f key r
+      · rfl
+
+theorem find?_mapVal_const {α β γ : Type} {cmp : α → α → Ordering}
     (map : Std.TreeMap α β cmp) (f : β → γ) (key : α) :
     (map.map fun _ value => f value).get? key = (map.get? key).map f := by
-  simp only [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_map']
-  exact Option.pmap_eq_map _ _ _ _
+  rcases map with ⟨⟨impl, wf⟩⟩
+  letI : Ord α := ⟨cmp⟩
+  exact implConstGet?_map f key impl
 
-theorem implMap_leftInverse {α β γ : Type} [Ord α]
+private theorem implSize_map {α β γ : Type} [Ord α] (f : α → β → γ) :
+    ∀ t : Std.DTreeMap.Internal.Impl α (fun _ => β), (t.map f).size = t.size
+  | .leaf => rfl
+  | .inner _ _ _ _ _ => rfl
+
+private theorem impl_map_balanceL {α β γ : Type} [Ord α] (f : α → β → γ) (k : α) (v : β)
+    (l r : Std.DTreeMap.Internal.Impl α (fun _ => β)) :
+    (balanceL! k v l r).map f = balanceL! k (f k v) (l.map f) (r.map f) := by
+  cases r with
+  | leaf =>
+    cases l with
+    | leaf => rfl
+    | inner _ _ _ ll lr =>
+      cases ll with
+      | leaf => cases lr <;> rfl
+      | inner => cases lr <;> rfl
+  | inner rs rk rv rl rr =>
+    cases l with
+    | leaf => rfl
+    | inner ls lk lv ll lr =>
+      simp only [balanceL!, map]
+      split
+      · cases ll with
+        | leaf => rfl
+        | inner =>
+          cases lr with
+          | leaf => rfl
+          | inner => simp only [map, implSize_map]; split <;> rfl
+      · rfl
+
+private theorem impl_map_balanceR {α β γ : Type} [Ord α] (f : α → β → γ) (k : α) (v : β)
+    (l r : Std.DTreeMap.Internal.Impl α (fun _ => β)) :
+    (balanceR! k v l r).map f = balanceR! k (f k v) (l.map f) (r.map f) := by
+  cases l with
+  | leaf =>
+    cases r with
+    | leaf => rfl
+    | inner _ _ _ rl rr =>
+      cases rl with
+      | leaf => cases rr <;> rfl
+      | inner => cases rr <;> rfl
+  | inner ls lk lv ll lr =>
+    cases r with
+    | leaf => rfl
+    | inner rs rk rv rl rr =>
+      simp only [balanceR!, map]
+      split
+      · cases rl with
+        | leaf => cases rr <;> rfl
+        | inner =>
+          cases rr with
+          | leaf => rfl
+          | inner => simp only [map, implSize_map]; split <;> rfl
+      · rfl
+
+private theorem impl_map_insert {α β γ : Type} [Ord α] (f : α → β → γ) (k : α) (v : β) :
+    ∀ t : Std.DTreeMap.Internal.Impl α (fun _ => β),
+      (t.insert! k v).map f = (t.map f).insert! k (f k v)
+  | .leaf => rfl
+  | .inner sz k' v' l r => by
+      simp only [insert!, map]
+      split
+      · rw [impl_map_balanceL, impl_map_insert f k v l]
+      · rw [impl_map_balanceR, impl_map_insert f k v r]
+      · rfl
+
+theorem mapVal_insert {α β γ : Type} {cmp : α → α → Ordering}
+    (map : Std.TreeMap α β cmp) (f : α → β → γ) (key : α) (value : β) :
+    (map.insert key value).map f = (map.map f).insert key (f key value) := by
+  rcases map with ⟨⟨impl, wf⟩⟩
+  letI : Ord α := ⟨cmp⟩
+  simp only [Std.TreeMap.insert, Std.TreeMap.map, Std.DTreeMap.insert, Std.DTreeMap.map]
+  congr 2
+  rw [insert_eq_insert!, insert_eq_insert!]
+  exact impl_map_insert f key value impl
+
+end MapInsert
+
+private theorem implMap_leftInverse {α β γ : Type} [Ord α]
     (f : α → β → γ) (g : α → γ → β) (h : ∀ k v, g k (f k v) = v) :
     ∀ t : Std.DTreeMap.Internal.Impl α (fun _ => β),
       (t.map f).map g = t
@@ -271,7 +389,7 @@ theorem implMap_leftInverse {α β γ : Type} [Ord α]
   | .inner sz k v l r => by
       simp [Std.DTreeMap.Internal.Impl.map, h, implMap_leftInverse f g h l, implMap_leftInverse f g h r]
 
-theorem mapVal_leftInverse {α β γ : Type} {cmp : α → α → Ordering}
+private theorem mapVal_leftInverse {α β γ : Type} {cmp : α → α → Ordering}
     (f : α → β → γ) (g : α → γ → β) (h : ∀ key value, g key (f key value) = value)
     (map : Std.TreeMap α β cmp) : (map.map f).map g = map := by
   rcases map with ⟨⟨impl, wf⟩⟩

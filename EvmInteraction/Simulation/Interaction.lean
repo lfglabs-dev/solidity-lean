@@ -3,26 +3,6 @@ import EvmYul.Data.Stack
 import EvmYul.MachineStateOps
 import EvmYul.Operations
 
-
--- PORT SPIKE: verbatim from danrobinson/EVMYulLean@b08573c MachineStateOps.lean
--- (absent from lfglabs-dev/EVMYulLean@36c20dd).
-namespace EvmYul.MachineState
-def finishExternalCall
-    (self : MachineState) (returnData : ByteArray)
-    (inOffset inSize outOffset outSize : UInt256) : MachineState :=
-  let copyLen := min outSize.toNat returnData.size
-  let self := writeBytes returnData 0 self outOffset.toNat copyLen
-  { self with
-    activeWords :=
-      .ofNat <|
-        MachineState.M
-          (MachineState.M self.activeWords.toNat inOffset.toNat inSize.toNat)
-          outOffset.toNat outSize.toNat
-    returnData := returnData
-    H_return := ByteArray.empty
-  }
-end EvmYul.MachineState
-
 namespace EvmCompiler
 namespace Simulation
 
