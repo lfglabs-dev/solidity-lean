@@ -1,4 +1,5 @@
 import SolidCore.Solidity.Checked
+import SolidCore.Solidity.LoweringDiagnostic
 import SolidCore.Solidity.AdoptionLaws
 import SolidCore.Solidity.FuelMonotonicity
 import SolidCore.Solidity.Interaction
@@ -164,3 +165,4 @@ import SolidCore.Witness.StorageCallRootedPath
 import SolidCore.Witness.Erc7201NamespacedStorage
 import SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable
 import SolidCore.Witness.EncodeCallBuiltinMemberNames
+import SolidCore.Witness.LoweringDiagnostic

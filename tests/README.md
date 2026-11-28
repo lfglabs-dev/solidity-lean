@@ -41,6 +41,27 @@ roadmap is closed, not continued.
 - **AST audit:** `python3 scripts/audit_solc_ast_frontend.py` — must report
   `render_failures=0` and zero unimplemented/unclassified node counts.
 
+## Locating a lowering failure
+
+A contract that typechecks but has no source-to-core lowering fails the checked
+entry point `CheckedProgram.contract` with
+`checked executable checked contract <Name>: lowering fails <location>`, where
+the location (contract, function or modifier, the statement path inside its
+body, and the innermost statement that does not lower) is found by
+`SolidCore.Solidity.LoweringDiagnostic.locateFailure`, which re-runs lowering on
+copies of the source with bodies stubbed or truncated (only after a failure).
+The same message reaches the harness logs and the contest's
+`solidity-lean-reject|…` observable. For one `.sol` file:
+
+```sh
+python3 scripts/lowering_diagnostic.py path/to/File.sol --contract Name \
+  --solc ~/.local/share/svm/0.8.35/solc-0.8.35
+```
+
+It prints `import:`, `typecheck:` and `lowering:` lines and exits 0 only when
+the contract lowers. The search itself is pinned by
+`SolidCore/Witness/LoweringDiagnostic.lean`.
+
 ## Scripted-responder fixture format
 
 External call/create answers are supplied by **scripted responders**, not oracle

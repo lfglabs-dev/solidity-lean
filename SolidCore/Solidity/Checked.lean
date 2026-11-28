@@ -1,5 +1,6 @@
 import SolidCore.Solidity.TypeCheck
 import SolidCore.Solidity.Interface
+import SolidCore.Solidity.LoweringDiagnostic
 
 namespace SolidCore
 namespace Solidity
@@ -226,9 +227,30 @@ def contract? (program : CheckedProgram) (name : Name) :
   let core ← toCoreContractFor? program decl
   some { program := program, decl := decl, core := core }
 
+/-- Where the lowering of contract `name` fails (contract, function/modifier,
+    innermost statement), found by re-running lowering on edited copies of the
+    raw source unit (`LoweringDiagnostic.locateFailure`). Only meaningful when
+    `contract? program name` is `none`; never consulted otherwise. -/
+def loweringFailureLocation (program : CheckedProgram) (name : Name) : String :=
+  match findSourceContract? program name with
+  | none => "no contract named " ++ name
+  | some _ =>
+      LoweringDiagnostic.locateFailure
+        (fun source =>
+          (toCoreContract?
+            { program with checked := { program.checked with source := source } }
+            name).isSome)
+        (rawSource program)
+
 def contract (program : CheckedProgram) (name : Name) :
     Except TypeError CheckedContract :=
-  optionToExcept ("checked contract " ++ name) (contract? program name)
+  match contract? program name with
+  | some checkedContract => Except.ok checkedContract
+  | none =>
+      Except.error
+        (executableFailure
+          ("checked contract " ++ name ++ ": lowering fails " ++
+            loweringFailureLocation program name))
 
 end CheckedProgram
 
