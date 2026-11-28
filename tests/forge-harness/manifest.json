@@ -15048,6 +15048,50 @@
      }
     ]
    }
+  },
+  {
+   "name": "erc7201-namespaced-storage",
+   "description": "ERC-7201 NAMESPACED STORAGE through the inline-assembly getter idiom `function _get() private pure returns (S storage $) { assembly { $.slot := LOCATION } }` (docs/assembly-idioms.md). Upstream rejected every InlineAssembly node; the importer now rewrites a block that structurally matches the closed idiom registry into `Stmt.asmIdiom (AsmIdiom.storageSlotBind ret slot)`, typechecked as an assignment of a struct storage pointer and lowered to `storageAliasAssignSlot`, which re-points the pointer to `Value.storageSlotRef slot layout`. Covers a named bytes32 constant, a hex literal, the `/// @solidity memory-safe-assembly` and `assembly (\"memory-safe\")` forms, two namespaces in one contract and a third in the base contract, next to an ordinary slot-0 state variable; field reads/writes, packed neighbours (uint8/int16/bytes4/address), nested structs, mapping-of-struct members, nested mappings, dynamic arrays (push/pop/bounds Panic 0x32), a packed fixed array, a mapping of dynamic arrays, short and long strings, delete of a member/element/array/string, compound assignment with Panic 0x11, local binding and rebinding, passing the pointer to an internal function and to a library receiver, and returning it through a further call. Forge pins success and exact returndata bytes per step and the complete final storage map (every written slot via vm.accesses); the Lean witness replays the same calldata and compares the same bytes and the same non-zero storage set.",
+   "forge": {
+    "root": "tests/forge-harness/erc7201-namespaced-storage",
+    "match_contract": "Erc7201NamespacedStorageForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/erc7201-namespaced-storage/src/Erc7201NamespacedStorage.sol",
+    "contract": "NamespacedStorageTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.Erc7201NamespacedStorage"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "mainNamespaceMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.mainNamespaceMatchesOn SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "auxBaseAndClearsMatch",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.auxBaseAndClearsMatchOn SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "intrinsicTypingMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.intrinsicTypingMatches",
+      "expect": "true"
+     }
+    ]
+   }
   }
  ]
 }

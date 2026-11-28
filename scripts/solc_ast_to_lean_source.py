@@ -40,16 +40,17 @@ FUNCTION_PARAM_COUNT_BY_ID: dict[int, int] = {}
 FUNCTION_NAME_BY_ID: dict[int, str] = {}
 
 
-SUPPORTED_NODE_TYPES: set[str] = {'Assignment', 'ArrayTypeName', 'BinaryOperation', 'Block', 'Break', 'Conditional', 'Continue', 'ContractDefinition', 'DoWhileStatement', 'ElementaryTypeName', 'ElementaryTypeNameExpression', 'EmitStatement', 'EnumDefinition', 'EnumValue', 'ErrorDefinition', 'EventDefinition', 'ExpressionStatement', 'ForStatement', 'FunctionCall', 'FunctionCallOptions', 'FunctionDefinition', 'FunctionTypeName', 'Identifier', 'IdentifierPath', 'IfStatement', 'IndexAccess', 'IndexRangeAccess', 'InheritanceSpecifier', 'Literal', 'Mapping', 'MemberAccess', 'ModifierDefinition', 'ModifierInvocation', 'NewExpression', 'OverrideSpecifier', 'ParameterList', 'PlaceholderStatement', 'PragmaDirective', 'Return', 'RevertStatement', 'SourceUnit', 'StructDefinition', 'TupleExpression', 'TryCatchClause', 'TryStatement', 'UncheckedBlock', 'UnaryOperation', 'UserDefinedTypeName', 'UserDefinedValueTypeDefinition', 'UsingForDirective', 'VariableDeclaration', 'VariableDeclarationStatement', 'WhileStatement'}
+SUPPORTED_NODE_TYPES: set[str] = {'AssemblyIdiom', 'Assignment', 'ArrayTypeName', 'BinaryOperation', 'Block', 'Break', 'Conditional', 'Continue', 'ContractDefinition', 'DoWhileStatement', 'ElementaryTypeName', 'ElementaryTypeNameExpression', 'EmitStatement', 'EnumDefinition', 'EnumValue', 'ErrorDefinition', 'EventDefinition', 'ExpressionStatement', 'ForStatement', 'FunctionCall', 'FunctionCallOptions', 'FunctionDefinition', 'FunctionTypeName', 'Identifier', 'IdentifierPath', 'IfStatement', 'IndexAccess', 'IndexRangeAccess', 'InheritanceSpecifier', 'Literal', 'Mapping', 'MemberAccess', 'ModifierDefinition', 'ModifierInvocation', 'NewExpression', 'OverrideSpecifier', 'ParameterList', 'PlaceholderStatement', 'PragmaDirective', 'Return', 'RevertStatement', 'SourceUnit', 'StructDefinition', 'TupleExpression', 'TryCatchClause', 'TryStatement', 'UncheckedBlock', 'UnaryOperation', 'UserDefinedTypeName', 'UserDefinedValueTypeDefinition', 'UsingForDirective', 'VariableDeclaration', 'VariableDeclarationStatement', 'WhileStatement'}
 METADATA_NODE_TYPES: set[str] = {'StructuredDocumentation'}
 EXCLUDED_NODE_TYPES: dict[str, str] = {'ImportDirective': 'import resolution is intentionally out of scope', 'InlineAssembly': 'inline assembly/Yul is intentionally out of scope'}
 SOURCE_CHILD_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'baseType'), ('ArrayTypeName', 'length'), ('Assignment', 'leftHandSide'), ('Assignment', 'rightHandSide'), ('BinaryOperation', 'leftExpression'), ('BinaryOperation', 'rightExpression'), ('Block', 'statements'), ('Conditional', 'condition'), ('Conditional', 'falseExpression'), ('Conditional', 'trueExpression'), ('ContractDefinition', 'baseContracts'), ('ContractDefinition', 'nodes'), ('DoWhileStatement', 'body'), ('DoWhileStatement', 'condition'), ('ElementaryTypeNameExpression', 'typeName'), ('EmitStatement', 'eventCall'), ('EnumDefinition', 'members'), ('ErrorDefinition', 'parameters'), ('EventDefinition', 'parameters'), ('ExpressionStatement', 'expression'), ('ForStatement', 'body'), ('ForStatement', 'condition'), ('ForStatement', 'initializationExpression'), ('ForStatement', 'loopExpression'), ('FunctionCall', 'arguments'), ('FunctionCall', 'expression'), ('FunctionCallOptions', 'expression'), ('FunctionCallOptions', 'options'), ('FunctionDefinition', 'body'), ('FunctionDefinition', 'modifiers'), ('FunctionDefinition', 'overrides'), ('FunctionDefinition', 'parameters'), ('FunctionDefinition', 'returnParameters'), ('FunctionTypeName', 'parameterTypes'), ('FunctionTypeName', 'returnParameterTypes'), ('IfStatement', 'condition'), ('IfStatement', 'falseBody'), ('IfStatement', 'trueBody'), ('IndexAccess', 'baseExpression'), ('IndexAccess', 'indexExpression'), ('IndexRangeAccess', 'baseExpression'), ('IndexRangeAccess', 'endExpression'), ('IndexRangeAccess', 'startExpression'), ('InheritanceSpecifier', 'arguments'), ('InheritanceSpecifier', 'baseName'), ('Mapping', 'keyType'), ('Mapping', 'valueType'), ('MemberAccess', 'expression'), ('ModifierDefinition', 'body'), ('ModifierDefinition', 'overrides'), ('ModifierDefinition', 'parameters'), ('ModifierInvocation', 'arguments'), ('ModifierInvocation', 'modifierName'), ('NewExpression', 'typeName'), ('OverrideSpecifier', 'overrides'), ('ParameterList', 'parameters'), ('Return', 'expression'), ('RevertStatement', 'errorCall'), ('SourceUnit', 'nodes'), ('StructDefinition', 'members'), ('TryCatchClause', 'block'), ('TryCatchClause', 'parameters'), ('TryStatement', 'clauses'), ('TryStatement', 'externalCall'), ('TupleExpression', 'components'), ('UnaryOperation', 'subExpression'), ('UncheckedBlock', 'statements'), ('UserDefinedTypeName', 'pathNode'), ('UserDefinedValueTypeDefinition', 'underlyingType'), ('UsingForDirective', 'functionList.definition'), ('UsingForDirective', 'functionList.function'), ('UsingForDirective', 'libraryName'), ('UsingForDirective', 'typeName'), ('VariableDeclaration', 'overrides'), ('VariableDeclaration', 'typeName'), ('VariableDeclaration', 'value'), ('VariableDeclarationStatement', 'declarations'), ('VariableDeclarationStatement', 'initialValue'), ('WhileStatement', 'body'), ('WhileStatement', 'condition')}
 METADATA_CHILD_FIELDS: set[tuple[str, str]] = {('ContractDefinition', 'documentation'), ('EnumDefinition', 'documentation'), ('ErrorDefinition', 'documentation'), ('EventDefinition', 'documentation'), ('FunctionDefinition', 'documentation'), ('ModifierDefinition', 'documentation'), ('StructDefinition', 'documentation'), ('VariableDeclaration', 'documentation')}
-SOURCE_SCALAR_FIELDS: set[tuple[str, str]] = {('Assignment', 'operator'), ('BinaryOperation', 'operator'), ('ContractDefinition', 'abstract'), ('ContractDefinition', 'contractKind'), ('ContractDefinition', 'name'), ('ElementaryTypeName', 'name'), ('ElementaryTypeName', 'stateMutability'), ('EnumDefinition', 'name'), ('EnumValue', 'name'), ('ErrorDefinition', 'name'), ('EventDefinition', 'anonymous'), ('EventDefinition', 'name'), ('FunctionCall', 'names'), ('FunctionCallOptions', 'names'), ('FunctionDefinition', 'kind'), ('FunctionDefinition', 'name'), ('FunctionDefinition', 'stateMutability'), ('FunctionDefinition', 'virtual'), ('FunctionDefinition', 'visibility'), ('FunctionTypeName', 'stateMutability'), ('FunctionTypeName', 'visibility'), ('Identifier', 'name'), ('IdentifierPath', 'name'), ('Literal', 'hexValue'), ('Literal', 'kind'), ('Literal', 'subdenomination'), ('Literal', 'value'), ('MemberAccess', 'memberName'), ('ModifierDefinition', 'name'), ('ModifierDefinition', 'virtual'), ('PragmaDirective', 'literals'), ('StructDefinition', 'name'), ('TryCatchClause', 'errorName'), ('TupleExpression', 'components'), ('TupleExpression', 'isInlineArray'), ('UnaryOperation', 'operator'), ('UnaryOperation', 'prefix'), ('UserDefinedValueTypeDefinition', 'name'), ('UsingForDirective', 'functionList.operator'), ('UsingForDirective', 'global'), ('VariableDeclaration', 'constant'), ('VariableDeclaration', 'indexed'), ('VariableDeclaration', 'mutability'), ('VariableDeclaration', 'name'), ('VariableDeclaration', 'stateVariable'), ('VariableDeclaration', 'storageLocation'), ('VariableDeclaration', 'visibility'), ('VariableDeclarationStatement', 'declarations')}
+SOURCE_SCALAR_FIELDS: set[tuple[str, str]] = {('AssemblyIdiom', 'idiom'), ('AssemblyIdiom', 'slot'), ('AssemblyIdiom', 'target'), ('Assignment', 'operator'), ('BinaryOperation', 'operator'), ('ContractDefinition', 'abstract'), ('ContractDefinition', 'contractKind'), ('ContractDefinition', 'name'), ('ElementaryTypeName', 'name'), ('ElementaryTypeName', 'stateMutability'), ('EnumDefinition', 'name'), ('EnumValue', 'name'), ('ErrorDefinition', 'name'), ('EventDefinition', 'anonymous'), ('EventDefinition', 'name'), ('FunctionCall', 'names'), ('FunctionCallOptions', 'names'), ('FunctionDefinition', 'kind'), ('FunctionDefinition', 'name'), ('FunctionDefinition', 'stateMutability'), ('FunctionDefinition', 'virtual'), ('FunctionDefinition', 'visibility'), ('FunctionTypeName', 'stateMutability'), ('FunctionTypeName', 'visibility'), ('Identifier', 'name'), ('IdentifierPath', 'name'), ('Literal', 'hexValue'), ('Literal', 'kind'), ('Literal', 'subdenomination'), ('Literal', 'value'), ('MemberAccess', 'memberName'), ('ModifierDefinition', 'name'), ('ModifierDefinition', 'virtual'), ('PragmaDirective', 'literals'), ('StructDefinition', 'name'), ('TryCatchClause', 'errorName'), ('TupleExpression', 'components'), ('TupleExpression', 'isInlineArray'), ('UnaryOperation', 'operator'), ('UnaryOperation', 'prefix'), ('UserDefinedValueTypeDefinition', 'name'), ('UsingForDirective', 'functionList.operator'), ('UsingForDirective', 'global'), ('VariableDeclaration', 'constant'), ('VariableDeclaration', 'indexed'), ('VariableDeclaration', 'mutability'), ('VariableDeclaration', 'name'), ('VariableDeclaration', 'stateVariable'), ('VariableDeclaration', 'storageLocation'), ('VariableDeclaration', 'visibility'), ('VariableDeclarationStatement', 'declarations')}
 ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescriptions.typeIdentifier'), ('ArrayTypeName', 'typeDescriptions.typeString'), ('Assignment', 'isConstant'), ('Assignment', 'isLValue'), ('Assignment', 'isPure'), ('Assignment', 'lValueRequested'), ('Assignment', 'typeDescriptions.typeIdentifier'), ('Assignment', 'typeDescriptions.typeString'), ('BinaryOperation', 'commonType.typeIdentifier'), ('BinaryOperation', 'commonType.typeString'), ('BinaryOperation', 'isConstant'), ('BinaryOperation', 'isLValue'), ('BinaryOperation', 'isPure'), ('BinaryOperation', 'lValueRequested'), ('BinaryOperation', 'function'), ('BinaryOperation', 'typeDescriptions.typeIdentifier'), ('BinaryOperation', 'typeDescriptions.typeString'), ('Conditional', 'isConstant'), ('Conditional', 'isLValue'), ('Conditional', 'isPure'), ('Conditional', 'lValueRequested'), ('Conditional', 'typeDescriptions.typeIdentifier'), ('Conditional', 'typeDescriptions.typeString'), ('ContractDefinition', 'fullyImplemented'), ('ElementaryTypeName', 'typeDescriptions.typeIdentifier'), ('ElementaryTypeName', 'typeDescriptions.typeString'), ('ElementaryTypeNameExpression', 'argumentTypes.typeIdentifier'), ('ElementaryTypeNameExpression', 'argumentTypes.typeString'), ('ElementaryTypeNameExpression', 'isConstant'), ('ElementaryTypeNameExpression', 'isLValue'), ('ElementaryTypeNameExpression', 'isPure'), ('ElementaryTypeNameExpression', 'lValueRequested'), ('ElementaryTypeNameExpression', 'typeDescriptions.typeIdentifier'), ('ElementaryTypeNameExpression', 'typeDescriptions.typeString'), ('ForStatement', 'isSimpleCounterLoop'), ('FunctionCall', 'argumentTypes.typeIdentifier'), ('FunctionCall', 'argumentTypes.typeString'), ('FunctionCall', 'isConstant'), ('FunctionCall', 'isLValue'), ('FunctionCall', 'isPure'), ('FunctionCall', 'kind'), ('FunctionCall', 'lValueRequested'), ('FunctionCall', 'tryCall'), ('FunctionCall', 'typeDescriptions.typeIdentifier'), ('FunctionCall', 'typeDescriptions.typeString'), ('FunctionCallOptions', 'argumentTypes.typeIdentifier'), ('FunctionCallOptions', 'argumentTypes.typeString'), ('FunctionCallOptions', 'isConstant'), ('FunctionCallOptions', 'isLValue'), ('FunctionCallOptions', 'isPure'), ('FunctionCallOptions', 'lValueRequested'), ('FunctionCallOptions', 'typeDescriptions.typeIdentifier'), ('FunctionCallOptions', 'typeDescriptions.typeString'), ('FunctionDefinition', 'implemented'), ('FunctionTypeName', 'typeDescriptions.typeIdentifier'), ('FunctionTypeName', 'typeDescriptions.typeString'), ('Identifier', 'argumentTypes.typeIdentifier'), ('Identifier', 'argumentTypes.typeString'), ('Identifier', 'typeDescriptions.typeIdentifier'), ('Identifier', 'typeDescriptions.typeString'), ('IndexAccess', 'argumentTypes.typeIdentifier'), ('IndexAccess', 'argumentTypes.typeString'), ('IndexAccess', 'isConstant'), ('IndexAccess', 'isLValue'), ('IndexAccess', 'isPure'), ('IndexAccess', 'lValueRequested'), ('IndexAccess', 'typeDescriptions.typeIdentifier'), ('IndexAccess', 'typeDescriptions.typeString'), ('IndexRangeAccess', 'isConstant'), ('IndexRangeAccess', 'isLValue'), ('IndexRangeAccess', 'isPure'), ('IndexRangeAccess', 'lValueRequested'), ('IndexRangeAccess', 'typeDescriptions.typeIdentifier'), ('IndexRangeAccess', 'typeDescriptions.typeString'), ('Literal', 'isConstant'), ('Literal', 'isLValue'), ('Literal', 'isPure'), ('Literal', 'lValueRequested'), ('Literal', 'typeDescriptions.typeIdentifier'), ('Literal', 'typeDescriptions.typeString'), ('Mapping', 'typeDescriptions.typeIdentifier'), ('Mapping', 'typeDescriptions.typeString'), ('MemberAccess', 'argumentTypes.typeIdentifier'), ('MemberAccess', 'argumentTypes.typeString'), ('MemberAccess', 'isConstant'), ('MemberAccess', 'isLValue'), ('MemberAccess', 'isPure'), ('MemberAccess', 'lValueRequested'), ('MemberAccess', 'typeDescriptions.typeIdentifier'), ('MemberAccess', 'typeDescriptions.typeString'), ('ModifierInvocation', 'kind'), ('NewExpression', 'argumentTypes.typeIdentifier'), ('NewExpression', 'argumentTypes.typeString'), ('NewExpression', 'isConstant'), ('NewExpression', 'isLValue'), ('NewExpression', 'isPure'), ('NewExpression', 'lValueRequested'), ('NewExpression', 'typeDescriptions.typeIdentifier'), ('NewExpression', 'typeDescriptions.typeString'), ('TupleExpression', 'argumentTypes.typeIdentifier'), ('TupleExpression', 'argumentTypes.typeString'), ('TupleExpression', 'isConstant'), ('TupleExpression', 'isLValue'), ('TupleExpression', 'isPure'), ('TupleExpression', 'lValueRequested'), ('TupleExpression', 'typeDescriptions.typeIdentifier'), ('TupleExpression', 'typeDescriptions.typeString'), ('UnaryOperation', 'function'), ('UnaryOperation', 'isConstant'), ('UnaryOperation', 'isLValue'), ('UnaryOperation', 'isPure'), ('UnaryOperation', 'lValueRequested'), ('UnaryOperation', 'typeDescriptions.typeIdentifier'), ('UnaryOperation', 'typeDescriptions.typeString'), ('UserDefinedTypeName', 'typeDescriptions.typeIdentifier'), ('UserDefinedTypeName', 'typeDescriptions.typeString'), ('VariableDeclaration', 'typeDescriptions.typeIdentifier'), ('VariableDeclaration', 'typeDescriptions.typeString')}
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
+    ('AssemblyIdiom', 'idiom'): {'storageSlotBind'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -431,6 +432,227 @@ def frontend_coverage(ast: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# Inline-assembly idioms (docs/assembly-idioms.md)
+#
+# General inline assembly stays EXCLUDED (`EXCLUDED_NODE_TYPES`). An
+# `InlineAssembly` node is accepted only when its Yul AST, its
+# `externalReferences`, and the shape of its enclosing function structurally
+# match an entry of the CLOSED registry `ASSEMBLY_IDIOMS` below. A matched
+# node is rewritten IN PLACE (right after solc's AST is loaded, in
+# `run_solc_ast`) into a synthetic `AssemblyIdiom` node carrying only the
+# idiom's meaning; it has no Yul children, so every consumer of the AST (the
+# renderer, the coverage audit, the contest gate) sees the same tree and an
+# unmatched block keeps failing with the unchanged exclusion reason.
+#
+# Matching keys on node types, declaration ids (`externalReferences`) and
+# solc's analysed types — never on identifier spelling or source text.
+# ---------------------------------------------------------------------------
+
+ASSEMBLY_MEMORY_SAFE_DOC = "@solidity memory-safe-assembly"
+UINT256_LIMIT = 1 << 256
+
+
+def _asm_annotations_ok(node: dict[str, Any]) -> bool:
+    """Only the memory-safe annotations (flag or NatSpec form) are allowed."""
+    flags = node.get("flags")
+    if flags not in (None, [], ["memory-safe"]):
+        return False
+    doc = node.get("documentation")
+    if doc is None:
+        return True
+    if isinstance(doc, dict):
+        doc = doc.get("text")
+    return isinstance(doc, str) and doc.strip() == ASSEMBLY_MEMORY_SAFE_DOC
+
+
+def _asm_reference_at(node: dict[str, Any], yul_node: dict[str, Any]) -> dict[str, Any] | None:
+    src = yul_node.get("src")
+    refs = [ref for ref in node.get("externalReferences", [])
+            if isinstance(ref, dict) and ref.get("src") == src]
+    return refs[0] if len(refs) == 1 else None
+
+
+def _plain_number_literal_value(text: Any) -> int | None:
+    """Value of a plain decimal/hex number literal (no unit, no exponent)."""
+    if not isinstance(text, str):
+        return None
+    text = text.replace("_", "")
+    try:
+        if re.fullmatch(r"0x[0-9a-fA-F]+", text):
+            value = int(text, 16)
+        elif re.fullmatch(r"[0-9]+", text):
+            value = int(text, 10)
+        else:
+            return None
+    except ValueError:
+        return None
+    return value if value < UINT256_LIMIT else None
+
+
+def _asm_constant_slot_value(declaration: Any) -> int | None:
+    """A `bytes32`/`uint256` constant initialised by a plain number literal
+    (the only constants Yul may reference, inlined by solc as their value).
+    Narrower `bytesN` constants are left-aligned on the Yul stack and are not
+    part of this idiom."""
+    if not isinstance(declaration, dict) or declaration.get("nodeType") != "VariableDeclaration":
+        return None
+    if declaration.get("constant") is not True:
+        return None
+    type_id = (declaration.get("typeDescriptions") or {}).get("typeIdentifier")
+    if type_id not in ("t_bytes32", "t_uint256"):
+        return None
+    value = declaration.get("value")
+    if not isinstance(value, dict) or value.get("nodeType") != "Literal":
+        return None
+    if value.get("kind") != "number" or value.get("subdenomination") is not None:
+        return None
+    return _plain_number_literal_value(value.get("value"))
+
+
+def match_storage_slot_bind(node: dict[str, Any], function: dict[str, Any] | None,
+                            declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """ERC-7201 namespaced-storage getter (OpenZeppelin Contracts 5.x):
+
+        function _getS() private pure returns (S storage $) {
+            assembly { $.slot := LOCATION }      // or a number literal
+        }
+
+    The block is ONE `YulAssignment` of the sole return parameter's `.slot`
+    (a struct storage pointer) from a number literal or a reference to a
+    `bytes32`/`uint256` number-literal constant; the function has no
+    parameters or modifiers, is `pure`/`view`, and its body is exactly the
+    block. Meaning: the returned pointer refers to the struct at that slot.
+    """
+    if function is None or function.get("nodeType") != "FunctionDefinition":
+        return None
+    if function.get("kind") not in ("function", "freeFunction"):
+        return None
+    if function.get("stateMutability") not in ("pure", "view"):
+        return None
+    if function.get("modifiers"):
+        return None
+    params = (function.get("parameters") or {}).get("parameters")
+    returns = (function.get("returnParameters") or {}).get("parameters")
+    body = function.get("body") or {}
+    if params != [] or not isinstance(returns, list) or len(returns) != 1:
+        return None
+    if body.get("statements") != [node]:
+        return None
+    ret = returns[0]
+    ret_type = (ret.get("typeDescriptions") or {}).get("typeIdentifier", "")
+    if ret.get("storageLocation") != "storage" or not (
+            ret_type.startswith("t_struct$") and ret_type.endswith("_storage_ptr")):
+        return None
+    if not isinstance(ret.get("name"), str) or not ret.get("name"):
+        return None
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    statements = block.get("statements")
+    if block.get("nodeType") != "YulBlock" or not isinstance(statements, list) or len(statements) != 1:
+        return None
+    assignment = statements[0]
+    if not isinstance(assignment, dict) or assignment.get("nodeType") != "YulAssignment":
+        return None
+    targets = assignment.get("variableNames")
+    value = assignment.get("value")
+    if not isinstance(targets, list) or len(targets) != 1 or not isinstance(value, dict):
+        return None
+    target = targets[0]
+    if not isinstance(target, dict) or target.get("nodeType") != "YulIdentifier":
+        return None
+    target_ref = _asm_reference_at(node, target)
+    if target_ref is None or target_ref.get("declaration") != ret.get("id"):
+        return None
+    if target_ref.get("isSlot") is not True or target_ref.get("isOffset") is not False \
+            or target_ref.get("suffix") != "slot":
+        return None
+    expected_refs = 1
+    if value.get("nodeType") == "YulLiteral":
+        if value.get("kind") != "number":
+            return None
+        slot = _plain_number_literal_value(value.get("value"))
+    elif value.get("nodeType") == "YulIdentifier":
+        value_ref = _asm_reference_at(node, value)
+        if value_ref is None or value_ref.get("isSlot") or value_ref.get("isOffset") \
+                or value_ref.get("suffix") is not None:
+            return None
+        slot = _asm_constant_slot_value(declarations.get(value_ref.get("declaration")))
+        expected_refs = 2
+    else:
+        return None
+    if slot is None or len(node.get("externalReferences", [])) != expected_refs:
+        return None
+    return {"idiom": "storageSlotBind", "target": ret["name"], "slot": str(slot)}
+
+
+# The closed idiom registry: name -> structural matcher. A matcher returns the
+# `AssemblyIdiom` payload (its `idiom` field equal to the registry key) or None.
+ASSEMBLY_IDIOMS: dict[str, Any] = {
+    "storageSlotBind": match_storage_slot_bind,
+}
+
+
+def asm_idiom_stmt(node: dict[str, Any]) -> str:
+    """Lean surface statement of a rewritten `AssemblyIdiom` node."""
+    idiom = node.get("idiom")
+    if idiom == "storageSlotBind":
+        target = node.get("target")
+        slot = node.get("slot")
+        if not isinstance(target, str) or not isinstance(slot, str) or not slot.isdigit():
+            fail("malformed storageSlotBind assembly idiom")
+        return f"Stmt.asmIdiom (AsmIdiom.storageSlotBind {lean_string(target)} {slot})"
+    fail(f"unknown assembly idiom {idiom!r}")
+
+
+def _declarations_by_id(ast: Any) -> dict[int, dict[str, Any]]:
+    found: dict[int, dict[str, Any]] = {}
+
+    def go(item: Any) -> None:
+        if isinstance(item, dict):
+            if item.get("nodeType") == "VariableDeclaration" and isinstance(item.get("id"), int):
+                found[item["id"]] = item
+            for child in item.values():
+                go(child)
+        elif isinstance(item, list):
+            for child in item:
+                go(child)
+
+    go(ast)
+    return found
+
+
+def apply_assembly_idioms(ast: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite every `InlineAssembly` node matching a registry entry into an
+    `AssemblyIdiom` node (in place); unmatched blocks are left untouched."""
+    declarations = _declarations_by_id(ast)
+
+    def go(item: Any, function: dict[str, Any] | None) -> None:
+        if isinstance(item, dict):
+            node_type = item.get("nodeType")
+            if node_type == "InlineAssembly":
+                for name, matcher in ASSEMBLY_IDIOMS.items():
+                    payload = matcher(item, function, declarations)
+                    if payload is not None and payload.get("idiom") == name:
+                        rewritten = {"nodeType": "AssemblyIdiom", "id": item.get("id"),
+                                     "src": item.get("src"), **payload}
+                        item.clear()
+                        item.update(rewritten)
+                        break
+                return
+            if node_type in ("FunctionDefinition", "ModifierDefinition"):
+                function = item
+            for child in item.values():
+                go(child, function)
+        elif isinstance(item, list):
+            for child in item:
+                go(child, function)
+
+    go(ast, None)
+    return ast
+
+
 def guard_no_unsupported_nodes(ast: dict[str, Any]) -> None:
     coverage = frontend_coverage(ast)
     excluded = coverage["excluded"]
@@ -508,7 +730,10 @@ def run_solc_ast(solc: str, path: Path) -> tuple[str, dict[str, Any]]:
     ast = sources[name].get("ast")
     if not isinstance(ast, dict):
         fail(f"solc output for {name!r} did not contain an AST")
-    return name, ast
+    # Closed inline-assembly idiom registry (docs/assembly-idioms.md): applied
+    # here so the renderer, the coverage audit and the contest gate all see
+    # the same tree. Unmatched `InlineAssembly` nodes are left as solc gave them.
+    return name, apply_assembly_idioms(ast)
 
 
 def find_contract(ast: dict[str, Any], contract_name: str) -> dict[str, Any]:
@@ -1529,6 +1754,8 @@ def stmt_from_node(node: dict[str, Any]) -> str:
         return "Stmt.continue"
     if node_type == "PlaceholderStatement":
         return "Stmt.modifierPlaceholder"
+    if node_type == "AssemblyIdiom":
+        return asm_idiom_stmt(node)
     fail(f"unsupported statement node {node_type!r}")
 
 

@@ -3612,6 +3612,23 @@ def storageTernaryBranchAliasPieces? (internalFuel : Nat)
     [ SolidCore.Solidity.Source.Stmt.storageAlias localName ""
     , SolidCore.Solidity.Source.Stmt.ifElse condCore thenCore elseCore ]
 
+/-- Lower a recognised inline-assembly idiom (`docs/assembly-idioms.md`).
+    `storageSlotBind r C` (ERC-7201 `assembly { r.slot := C }`) re-points the
+    existing storage-pointer binding `r` at the constant slot `C`, carrying the
+    layout of `r`'s declared storage type AT that slot — the same layout a
+    state variable of that type gets (`Ty.toCoreStorageLayout?`), so offsets,
+    packing and mapping/array derivation are relative to `C`. -/
+def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
+    AsmIdiom -> Option CoreStmt
+  | AsmIdiom.storageSlotBind target slot => do
+      if StorageRefEnv.isStorageRef storageRefEnv target then some () else none
+      if slot < 2 ^ 256 then some () else none
+      let ty ← TypeEnv.lookup? env target
+      let layout ← Ty.toCoreStorageLayout? ty
+      some
+        (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlot target slot
+          layout)
+
 def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
     (storageNames : List Name) (stmt : Stmt) : Option CoreStmt :=
   -- ITEM-2 (§3c collapse, phase 1): statements whose lowering is IDENTICAL
@@ -3660,6 +3677,7 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
       let storageNames :=
         stateNamesExcludingBound (TypeEnv.shadowedStateNames env) storageNames
       (match stmt with
+      | Stmt.asmIdiom idiom => AsmIdiom.lowerCore? storageRefEnv env idiom
       | Stmt.expr
           (Expr.assign lhs@(Expr.index
             (Expr.call (Expr.member _ "push") []) _) AssignOp.assign rhs) =>
@@ -11600,6 +11618,7 @@ def Stmt.expandUsingInSeqFuel :
       | Stmt.continue => (Stmt.continue, env)
       | Stmt.unchecked body => (Stmt.unchecked (expandStmt body), env)
       | Stmt.inlineAssembly code => (Stmt.inlineAssembly code, env)
+      | Stmt.asmIdiom idiom => (Stmt.asmIdiom idiom, env)
       | Stmt.modifierPlaceholder => (Stmt.modifierPlaceholder, env)
 
 def Stmt.expandUsing (contracts : List ContractDecl)
@@ -11892,6 +11911,7 @@ def Stmt.rewriteLibraryInternalCallsFuel (libraryName : Name)
         (Stmt.rewriteLibraryInternalCallsFuel
           libraryName libraryFunctions env fuel body)
   | _ + 1, Stmt.inlineAssembly code => Stmt.inlineAssembly code
+  | _ + 1, Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
   | _ + 1, Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 termination_by fuel _ => fuel
 

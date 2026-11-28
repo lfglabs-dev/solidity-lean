@@ -189,13 +189,21 @@ def _yul_node_types(node_type: str) -> bool:
     return node_type.startswith("Yul")
 
 
-def detect_inline_assembly(entry: reg.ExclusionEntry, src: SourceAst) -> list[Hit]:
+def detect_inline_assembly(entry: reg.ExclusionEntry, src: SourceAst,
+                           at_version: Optional[str] = None) -> list[Hit]:
+    # `run_solc_ast` rewrites blocks matching the importer's closed idiom
+    # registry into `AssemblyIdiom` nodes (docs/assembly-idioms.md); they are in
+    # scope from register 1.7.0 on. Under an earlier register (§7 replay) they
+    # are still inline assembly.
+    idioms_out_of_scope = (at_version is not None
+                           and reg._semver_lt(at_version, "1.7.0"))
     hits = []
     for node in iter_nodes(src.ast):
         nt = node.get("nodeType")
         if not isinstance(nt, str):
             continue
-        if nt == "InlineAssembly" or _yul_node_types(nt):
+        if (nt == "InlineAssembly" or _yul_node_types(nt)
+                or (idioms_out_of_scope and nt == "AssemblyIdiom")):
             hits.append(Hit(entry.id, src.source,
                             enclosing_contract_name(src.ast, node),
                             node_src(node), entry.reason))
