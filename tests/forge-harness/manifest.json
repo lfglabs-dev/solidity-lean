@@ -15014,6 +15014,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "encodecall-builtin-member-names",
+   "description": "ENCODECALL-BUILTIN-MEMBER-NAMES: `abi.encodeCall(token.transfer, (to, value))` (and `IToken.transfer`, `send`, `call`) on an interface whose functions are spelled like address builtins failed to lower: Expr.functionPointerSelectorCore? rejected the member NAME (transfer/send/call/staticcall/delegatecall) without regard to the receiver, although the typechecker had already resolved it as the interface's external function (an address receiver is rejected there). `transferFrom` was unaffected. Forge pins the exact returned bytes; the Lean witness replays the same calldata and compares the same bytes.",
+   "forge": {
+    "root": "tests/forge-harness/encodecall-builtin-member-names",
+    "match_contract": "EncodeCallBuiltinMemberNamesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/encodecall-builtin-member-names/src/EncodeCallBuiltinMemberNames.sol",
+    "contract": "EncodeCallBuiltinMemberNamesTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.EncodeCallBuiltinMemberNames"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "builtinNamedMembersMatch",
+      "expr": "SolidCore.Solidity.Witness.EncodeCallBuiltinMemberNames.builtinNamedMembersMatchOn SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

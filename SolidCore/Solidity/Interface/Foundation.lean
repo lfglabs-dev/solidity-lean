@@ -6283,12 +6283,13 @@ def Expr.functionPointerSelectorCore? (storageNames : List Name)
       let elseCore ← Expr.functionPointerSelectorCore? storageNames elsePointer argTys
       some (SolidCore.Solidity.Source.Expr.ternary condCore thenCore elseCore)
   | Expr.member _ name => do
-      if name == "call" || name == "staticcall" ||
-          name == "delegatecall" || name == "send" ||
-          name == "transfer" then
-        none
-      else
-        some ()
+      -- No reserved-name filter here. The checked pipeline only reaches this
+      -- point after `TypeCheck.resolveEncodeCallFunction` has resolved the
+      -- member as an EXTERNAL function of a contract/interface type (an
+      -- address receiver is rejected there), so a member spelled like an
+      -- address builtin (`transfer`, `send`, `call`, …) is the contract's own
+      -- function — `abi.encodeCall(token.transfer, (to, v))` must select
+      -- `transfer(address,uint256)`, exactly like any other member name.
       let signature ← externalFunctionSignature? name argTys
       some
         (SolidCore.Solidity.Source.Expr.word
