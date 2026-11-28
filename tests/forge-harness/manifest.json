@@ -15126,6 +15126,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "literal-base-exponent",
+   "description": "LITERAL LEFT OPERAND OF ** / << / >>: solc (>= 0.7) types `<literal> ** e` and `<literal> << e` with a non-literal right operand as uint256 (int256 for a negative literal), whatever the right operand's type. Stmt.annotateAbi made a literal operand of every binary operator adopt the other operand's type, so `10 ** e` with `e : uint8` ran at uint8 (spurious Panic 0x11 from e = 3) and `1 << e` was truncated to uint8 (0 from e = 8). Covers uint8/uint16/uint64 exponents, a local exponent, exponents read from storage and from internal/public function calls, the power inside larger checked expressions (`v * 10 ** d`, `/ 3`), overflow of the uint256 power and product (Panic 0x11), unchecked wrapping, a negative literal base (int256, overflow), the constant-folded all-literal forms (unchanged), literal shifts (sum, overflow, narrowing cast, shr) and the power inside a modifier body. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata sequence and compares the same bytes.",
+   "forge": {
+    "root": "tests/forge-harness/literal-base-exponent",
+    "match_contract": "LiteralBaseExponentForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/literal-base-exponent/src/LiteralBaseExponent.sol",
+    "contract": "LiteralBaseExponentTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LiteralBaseExponent"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LiteralBaseExponent"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "exponentMatch",
+      "expr": "SolidCore.Solidity.Witness.LiteralBaseExponent.exponentMatchOn SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "shiftModifierMatch",
+      "expr": "SolidCore.Solidity.Witness.LiteralBaseExponent.shiftModifierMatchOn SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

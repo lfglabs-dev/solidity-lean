@@ -2421,6 +2421,24 @@ def Expr.annotateAbiFuel : Nat -> TypeEnv -> Expr -> Expr
                 else
                   Expr.binary op lhs rhs
             | none => Expr.binary op lhs rhs
+          else if lhsAdopts && !rhsAdopts && BinaryOp.isLiteralBaseWidening op then
+            -- `**`, `<<`, `>>` are not common-type operators: the result has
+            -- the LEFT operand's type, and a literal left operand with a
+            -- non-literal right operand is typed `uint256` (`int256` when
+            -- negative) — solc >= 0.7 (`RationalNumberType::
+            -- binaryOperatorResult`; `uint8 e; uint8 r = 10 ** e;` is
+            -- rejected: "Type uint256 is not implicitly convertible to
+            -- expected type uint8"). Adopting the right operand's type would
+            -- compute `10 ** e` at `uint8` (spurious Panic 0x11 for e >= 3)
+            -- and `1 << e` at `uint8` (truncated to 0 for e >= 8).
+            match Expr.untypedLiteralMobileTy? lhs with
+            | some (Ty.uint _) =>
+                Expr.binary op
+                  (Expr.call (Expr.typeName (Ty.uint 256)) [Arg.positional lhs]) rhs
+            | some (Ty.int _) =>
+                Expr.binary op
+                  (Expr.call (Expr.typeName (Ty.int 256)) [Arg.positional lhs]) rhs
+            | _ => Expr.binary op lhs rhs
           else if lhsAdopts && !rhsAdopts then
             match Expr.abiTyWithEnv? env rhs with
             | some rhsTy =>

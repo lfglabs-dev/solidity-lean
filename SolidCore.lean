@@ -166,3 +166,4 @@ import SolidCore.Witness.Erc7201NamespacedStorage
 import SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable
 import SolidCore.Witness.EncodeCallBuiltinMemberNames
 import SolidCore.Witness.LoweringDiagnostic
+import SolidCore.Witness.LiteralBaseExponent
