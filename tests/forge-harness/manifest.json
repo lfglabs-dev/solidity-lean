@@ -15092,6 +15092,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "openzeppelin-upgradeable-erc20-ownable",
+   "description": "Forge checks import-inlined OpenZeppelin Contracts Upgradeable v5.1.0 Initializable, ContextUpgradeable, OwnableUpgradeable and ERC20Upgradeable (verbatim apart from removed SPDX/pragma/import lines; their only inline assembly is the ERC-7201 `$.slot := <constant>` getter idiom of docs/assembly-idioms.md) under a small initializable owner-mintable target used without a proxy; Lean imports the same solc AST and replays initializer/reinitializer guards (InvalidInitialization), onlyOwner (OwnableUnauthorizedAccount), mint/burn, transfer/approve/transferFrom with ERC-6093 custom errors, ownership transfer and renounce, from explicit senders, comparing exact returndata bytes per step and the complete final storage map (every written slot via vm.accesses).",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-upgradeable-erc20-ownable",
+    "match_contract": "OpenZeppelinUpgradeableErc20OwnableForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-upgradeable-erc20-ownable/src/OpenZeppelinUpgradeableErc20Ownable.sol",
+    "contract": "UpgradeableTokenTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.OpenZeppelinUpgradeableErc20Ownable.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/openzeppelin-upgradeable-erc20-ownable/out"
+cache_path = "../../.foundry-suites/openzeppelin-upgradeable-erc20-ownable/cache"
+evm_version = "cancun"
