@@ -1,5 +1,8 @@
--- PORT SPIKE: verbatim copy of danrobinson/EVMYulLean@b08573c EvmYul/SpongeHash/Keccak256.lean,
--- re-namespaced EvmYul -> SolidCore.Vendor to avoid clashing with lfglabs-dev EvmYul.SpongeHash.Keccak256.
+-- Verbatim copy of danrobinson/EVMYulLean@b08573c EvmYul/SpongeHash/Keccak256.lean,
+-- moved from the `EvmYul` namespace to `SolidCore.Vendor`. The pinned
+-- lfglabs-dev/EVMYulLean ships a different `EvmYul.SpongeHash.Keccak256` module
+-- (different API and representation); this copy keeps the definitions that
+-- `SolidCore.Solidity.Keccak` and `Shared.PrecompileCrypto` re-export unchanged.
 /-
 Pure, total Keccak-256 (restored).
 
