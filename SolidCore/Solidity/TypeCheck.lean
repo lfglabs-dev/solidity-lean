@@ -10944,6 +10944,30 @@ structure CheckedStmt where
 -- body, or a `for` body — "Variable declarations can only be used inside
 -- blocks." A block `{ uint x = 1; }` (a `Stmt.block`) is fine, as is a nested
 -- control-flow statement; only a directly-embedded `Stmt.varDecl` is rejected.
+/-- Typing rule of a recognised inline-assembly idiom
+    (`docs/assembly-idioms.md`). `storageSlotBind r C`: `r` must be a local
+    (parameter / return / declared) `storage` pointer of STRUCT type and `C` a
+    256-bit word. The idiom assigns the pointer, so it also counts as an
+    assignment for storage-pointer definite assignment
+    (`Stmt.pointerReturnFlowFuel` / `Stmt.pointerLocalFlowFuel`). -/
+def checkAsmIdiom (env : CheckEnv) :
+    Solidity.AsmIdiom -> Except TypeError Unit
+  | Solidity.AsmIdiom.storageSlotBind target slot => do
+      require (slot < 2 ^ 256) (TypeError.unsupported
+        "assembly idiom: slot constant exceeds 256 bits")
+      require (env.isLocalStorageRef target &&
+          env.lookupLocalDataLocation? target ==
+            some Solidity.DataLocation.storage)
+        (TypeError.unsupported
+          "assembly idiom: slot target is not a local storage pointer")
+      let isStruct :=
+        match env.lookupVar? target with
+        | some (Solidity.Ty.user path) => (env.types.lookupStruct? path).isSome
+        | some (Solidity.Ty.struct _ _) => true
+        | _ => false
+      require isStruct (TypeError.unsupported
+        "assembly idiom: slot target is not a struct storage pointer")
+
 def _root_.SolidCore.Solidity.Stmt.isBareVarDecl : Solidity.Stmt -> Bool
   | Solidity.Stmt.varDecl _ _ => true
   | _ => false
@@ -11258,6 +11282,9 @@ def checkStmt (env : CheckEnv) :
       Except.ok { source := stmt }
   | Solidity.Stmt.inlineAssembly _ =>
       Except.error (TypeError.unsupported "inline assembly")
+  | stmt@(Solidity.Stmt.asmIdiom idiom) => do
+      checkAsmIdiom env idiom
+      Except.ok { source := stmt }
   | stmt@Solidity.Stmt.modifierPlaceholder => do
       require env.inModifier TypeError.modifierPlaceholderOutsideModifier
       require (!env.inUnchecked) (TypeError.unsupported
@@ -13555,6 +13582,9 @@ def Stmt.pointerReturnFlowFuel :
       Stmt.pointerReturnFlowFuel fuel env requirements placeholder assigned body
   | _ + 1, _, _, _, _, Solidity.Stmt.inlineAssembly _ =>
       { unsafeReturn := true }
+  | _ + 1, _, _, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
+      { normal? := some (assigned.add target) }
   | fuel + 1, env, requirements, placeholder, assigned,
       Solidity.Stmt.modifierPlaceholder =>
       match placeholder with
@@ -13999,6 +14029,9 @@ def Stmt.pointerLocalFlowFuel :
       Stmt.pointerLocalFlowFuel fuel name assigned body
   | _ + 1, _, _, Solidity.Stmt.inlineAssembly _ =>
       { unsafeReturn := true }
+  | _ + 1, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
+      { normal? := some (assigned.add target) }
   | _ + 1, _, assigned, Solidity.Stmt.modifierPlaceholder =>
       { normal? := some assigned }
 

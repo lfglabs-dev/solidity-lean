@@ -14975,6 +14975,157 @@
      }
     ]
    }
+  },
+  {
+   "name": "storage-call-rooted-path",
+   "description": "CALL-ROOTED STORAGE PATHS: access paths rooted at an internal call returning a storage pointer (`_book().entries[k].a`). A member below the first step (`.a` after `_book().entries[k]`) was never rewritten to its field ordinal (expandUsing only handled a member taken directly on the call; resolveStructs cannot type a call result), so reads, writes, compound assignment, increment, delete and tuple returns through such a path made the contract fail to lower; and `Entry storage e = _book().entries[k];` lowered to a VALUE assignment into an uninitialised alias, so `e.a` reverted Panic(0). Covers mapping element members, packed neighbours, rebinding, += overflow Panic 0x11, ++ on a packed uint24, delete of a field and of an element, array elements (bounds Panic 0x32 at bind/read/write), nested struct members, a mapping of structs, a pointer returned through two calls, and a pointer passed through a pure identity helper. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata sequence and compares the same bytes.",
+   "forge": {
+    "root": "tests/forge-harness/storage-call-rooted-path",
+    "match_contract": "StorageCallRootedPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/storage-call-rooted-path/src/StorageCallRootedPath.sol",
+    "contract": "StorageCallRootedPathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StorageCallRootedPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StorageCallRootedPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StorageCallRootedPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "mappingElementPathsMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageCallRootedPath.mappingElementPathsMatchOn SolidCore.Solidity.SolcAstImport.StorageCallRootedPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "arrayNestedTwoCallPathsMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageCallRootedPath.arrayNestedTwoCallPathsMatchOn SolidCore.Solidity.SolcAstImport.StorageCallRootedPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "encodecall-builtin-member-names",
+   "description": "ENCODECALL-BUILTIN-MEMBER-NAMES: `abi.encodeCall(token.transfer, (to, value))` (and `IToken.transfer`, `send`, `call`) on an interface whose functions are spelled like address builtins failed to lower: Expr.functionPointerSelectorCore? rejected the member NAME (transfer/send/call/staticcall/delegatecall) without regard to the receiver, although the typechecker had already resolved it as the interface's external function (an address receiver is rejected there). `transferFrom` was unaffected. Forge pins the exact returned bytes; the Lean witness replays the same calldata and compares the same bytes.",
+   "forge": {
+    "root": "tests/forge-harness/encodecall-builtin-member-names",
+    "match_contract": "EncodeCallBuiltinMemberNamesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/encodecall-builtin-member-names/src/EncodeCallBuiltinMemberNames.sol",
+    "contract": "EncodeCallBuiltinMemberNamesTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.EncodeCallBuiltinMemberNames"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "builtinNamedMembersMatch",
+      "expr": "SolidCore.Solidity.Witness.EncodeCallBuiltinMemberNames.builtinNamedMembersMatchOn SolidCore.Solidity.SolcAstImport.EncodeCallBuiltinMemberNames.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "erc7201-namespaced-storage",
+   "description": "ERC-7201 NAMESPACED STORAGE through the inline-assembly getter idiom `function _get() private pure returns (S storage $) { assembly { $.slot := LOCATION } }` (docs/assembly-idioms.md). Upstream rejected every InlineAssembly node; the importer now rewrites a block that structurally matches the closed idiom registry into `Stmt.asmIdiom (AsmIdiom.storageSlotBind ret slot)`, typechecked as an assignment of a struct storage pointer and lowered to `storageAliasAssignSlot`, which re-points the pointer to `Value.storageSlotRef slot layout`. Covers a named bytes32 constant, a hex literal, the `/// @solidity memory-safe-assembly` and `assembly (\"memory-safe\")` forms, two namespaces in one contract and a third in the base contract, next to an ordinary slot-0 state variable; field reads/writes, packed neighbours (uint8/int16/bytes4/address), nested structs, mapping-of-struct members, nested mappings, dynamic arrays (push/pop/bounds Panic 0x32), a packed fixed array, a mapping of dynamic arrays, short and long strings, delete of a member/element/array/string, compound assignment with Panic 0x11, local binding and rebinding, passing the pointer to an internal function and to a library receiver, and returning it through a further call. Forge pins success and exact returndata bytes per step and the complete final storage map (every written slot via vm.accesses); the Lean witness replays the same calldata and compares the same bytes and the same non-zero storage set.",
+   "forge": {
+    "root": "tests/forge-harness/erc7201-namespaced-storage",
+    "match_contract": "Erc7201NamespacedStorageForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/erc7201-namespaced-storage/src/Erc7201NamespacedStorage.sol",
+    "contract": "NamespacedStorageTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.Erc7201NamespacedStorage"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "mainNamespaceMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.mainNamespaceMatchesOn SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "auxBaseAndClearsMatch",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.auxBaseAndClearsMatchOn SolidCore.Solidity.SolcAstImport.Erc7201NamespacedStorage.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "intrinsicTypingMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201NamespacedStorage.intrinsicTypingMatches",
+      "expect": "true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-upgradeable-erc20-ownable",
+   "description": "Forge checks import-inlined OpenZeppelin Contracts Upgradeable v5.1.0 Initializable, ContextUpgradeable, OwnableUpgradeable and ERC20Upgradeable (verbatim apart from removed SPDX/pragma/import lines; their only inline assembly is the ERC-7201 `$.slot := <constant>` getter idiom of docs/assembly-idioms.md) under a small initializable owner-mintable target used without a proxy; Lean imports the same solc AST and replays initializer/reinitializer guards (InvalidInitialization), onlyOwner (OwnableUnauthorizedAccount), mint/burn, transfer/approve/transferFrom with ERC-6093 custom errors, ownership transfer and renounce, from explicit senders, comparing exact returndata bytes per step and the complete final storage map (every written slot via vm.accesses).",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-upgradeable-erc20-ownable",
+    "match_contract": "OpenZeppelinUpgradeableErc20OwnableForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-upgradeable-erc20-ownable/src/OpenZeppelinUpgradeableErc20Ownable.sol",
+    "contract": "UpgradeableTokenTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.OpenZeppelinUpgradeableErc20Ownable.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.OpenZeppelinUpgradeableErc20Ownable.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

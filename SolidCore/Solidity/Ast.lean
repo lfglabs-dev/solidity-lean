@@ -268,6 +268,22 @@ inductive TupleItem where
 
 end
 
+/-- A recognised inline-assembly IDIOM (`docs/assembly-idioms.md`). General
+    inline assembly stays out of scope (`Stmt.inlineAssembly` is rejected by
+    the typechecker); the importer replaces an `InlineAssembly` node by one of
+    these only when its Yul AST structurally matches an entry of the closed
+    idiom registry (`ASSEMBLY_IDIOMS` in `scripts/solc_ast_to_lean_source.py`).
+    Each constructor carries the idiom's MEANING, not its Yul text. -/
+inductive AsmIdiom where
+  /-- `assembly { r.slot := C }` where `r` is a `T storage` local (in the
+      registry entry: the sole return of a parameterless getter) and `C` is a
+      number literal or a reference to a number-literal constant (resolved by
+      the importer, as solc inlines it). Meaning: re-point the storage
+      pointer `r` to the `T` located at slot `C` (ERC-7201 namespaced
+      storage). -/
+  | storageSlotBind : Name -> Word -> AsmIdiom
+  deriving Repr, BEq
+
 structure VarBinding where
   name : Option Name := none
   ty : Option Ty := none
@@ -294,6 +310,7 @@ inductive Stmt where
   | continue
   | unchecked : Stmt -> Stmt
   | inlineAssembly : String -> Stmt
+  | asmIdiom : AsmIdiom -> Stmt
   | modifierPlaceholder
   deriving Repr
 

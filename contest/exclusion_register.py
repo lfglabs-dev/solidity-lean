@@ -106,7 +106,17 @@ from typing import Optional
 #       matches staticcall ONLY), so plain `.call`, `.call{value:..}`,
 #       delegatecall, gas-optioned forms, and computed (non-literal) receivers
 #       remain OOS.
-REGISTER_VERSION = "1.6.0"
+# v1.7: NARROWED X-ASM to UNMATCHED inline assembly. The importer now
+#       rewrites an `InlineAssembly` node that structurally matches its closed
+#       idiom registry (`ASSEMBLY_IDIOMS` in solc_ast_to_lean_source.py,
+#       docs/assembly-idioms.md; today only the ERC-7201 getter
+#       `assembly { $.slot := <number constant> }`) into a modelled
+#       `AssemblyIdiom` node inside `run_solc_ast`, which this gate also uses,
+#       so a matched block is no longer an InlineAssembly node and is IN scope.
+#       Every other block is left as solc produced it and is still detected by
+#       the unchanged `detect_inline_assembly` (pinned by
+#       tests/test_assembly_idioms.py).
+REGISTER_VERSION = "1.7.0"
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -206,7 +216,10 @@ _SYNTACTIC: list[ExclusionEntry] = [
         reason=(
             "Inline assembly / Yul is intentionally out of scope; the meaning "
             "is the shared Yul semantics, deferred. Sourced from the importer's "
-            "EXCLUDED_NODE_TYPES ('InlineAssembly') plus the Yul* node rule."
+            "EXCLUDED_NODE_TYPES ('InlineAssembly') plus the Yul* node rule. "
+            "Blocks matching the importer's closed idiom registry "
+            "(docs/assembly-idioms.md) are rewritten before this check and "
+            "are in scope."
         ),
         roadmap_ref="ROADMAP.md:469; solc_ast_to_lean_source.py EXCLUDED_NODE_TYPES",
         node_types=tuple(

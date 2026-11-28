@@ -3612,6 +3612,23 @@ def storageTernaryBranchAliasPieces? (internalFuel : Nat)
     [ SolidCore.Solidity.Source.Stmt.storageAlias localName ""
     , SolidCore.Solidity.Source.Stmt.ifElse condCore thenCore elseCore ]
 
+/-- Lower a recognised inline-assembly idiom (`docs/assembly-idioms.md`).
+    `storageSlotBind r C` (ERC-7201 `assembly { r.slot := C }`) re-points the
+    existing storage-pointer binding `r` at the constant slot `C`, carrying the
+    layout of `r`'s declared storage type AT that slot — the same layout a
+    state variable of that type gets (`Ty.toCoreStorageLayout?`), so offsets,
+    packing and mapping/array derivation are relative to `C`. -/
+def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
+    AsmIdiom -> Option CoreStmt
+  | AsmIdiom.storageSlotBind target slot => do
+      if StorageRefEnv.isStorageRef storageRefEnv target then some () else none
+      if slot < 2 ^ 256 then some () else none
+      let ty ← TypeEnv.lookup? env target
+      let layout ← Ty.toCoreStorageLayout? ty
+      some
+        (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlot target slot
+          layout)
+
 def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
     (storageNames : List Name) (stmt : Stmt) : Option CoreStmt :=
   -- ITEM-2 (§3c collapse, phase 1): statements whose lowering is IDENTICAL
@@ -3660,6 +3677,7 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
       let storageNames :=
         stateNamesExcludingBound (TypeEnv.shadowedStateNames env) storageNames
       (match stmt with
+      | Stmt.asmIdiom idiom => AsmIdiom.lowerCore? storageRefEnv env idiom
       | Stmt.expr
           (Expr.assign lhs@(Expr.index
             (Expr.call (Expr.member _ "push") []) _) AssignOp.assign rhs) =>
@@ -7604,6 +7622,16 @@ def Stmt.listLowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                         internalFuel storageRefEnv env externalCallKindEnv
                         storageNames modifiers functions freeFunctions name args
                         (fun retName =>
+                          -- `T storage p = f().m[k];` binds a storage POINTER
+                          -- to the sub-path of the returned reference: re-point
+                          -- the (uninitialised) alias declared below, resolving
+                          -- the extra path once from the captured return. A
+                          -- value `assign` here would copy the element INTO the
+                          -- alias' (empty) target instead of aliasing it.
+                          if binding.location == some DataLocation.storage then
+                            SolidCore.Solidity.Source.Stmt.storageAliasAssignFromPath
+                              localName retName indexCores
+                          else
                           let readCore :=
                             indexCores.foldl
                               (fun base index =>
@@ -9605,6 +9633,28 @@ def Stmt.toCoreWithInternalCallsReplacingModifierPlaceholder?
     externalCallKindEnv storageNames modifiers functions freeFunctions
     returnTys returnNames replacement stmt
 
+/-- Is `e` a call returning a single storage pointer, or a member/index access
+    path rooted at one? -/
+def Expr.isStorageCallRootOrPath
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv) :
+    Expr -> Bool
+  | e@(Expr.call _ _) =>
+      Expr.anfHoistableCallStorageReturn functions freeFunctions env e
+  | Expr.member base _ =>
+      Expr.isStorageCallRootOrPath functions freeFunctions env base
+  | Expr.index base _ =>
+      Expr.isStorageCallRootOrPath functions freeFunctions env base
+  | _ => false
+
+/-- Is `e` a member/index access path (at least one step) whose ROOT is a call
+    returning a single storage pointer (`f().m[k]`, `f()[0][k][0]`)? -/
+def Expr.isStorageCallRootedPath
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv) :
+    Expr -> Bool
+  | Expr.member base _ => Expr.isStorageCallRootOrPath functions freeFunctions env base
+  | Expr.index base _ => Expr.isStorageCallRootOrPath functions freeFunctions env base
+  | _ => false
+
 /-- Body-level ANF preprocessing. Recurses into every child statement, then
     normalizes every top-level expression which contains a hoistable call into
     a `block` of flat statements. Surface lowering success is not a sufficient
@@ -9829,7 +9879,22 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
               else
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1
-          | Stmt.returnValues (some (Expr.tuple _)) => none
+          | Stmt.returnValues (some (Expr.tuple items)) =>
+              -- A component that is an access path rooted at a call returning
+              -- a storage pointer (`(f().m[k], f().d.a)`) has no tuple-path
+              -- lowering: the tuple hoister copies the call result into a
+              -- VALUE temp. Bind such calls to storage-pointer temps via the
+              -- general ANF (left-to-right, as solc evaluates tuple
+              -- components); every other tuple return keeps the dedicated
+              -- tuple path unchanged.
+              if items.any (fun item =>
+                  match item with
+                  | TupleItem.value e =>
+                      Expr.isStorageCallRootedPath functions freeFunctions env e
+                  | TupleItem.hole => false) then
+                Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
+                  externalCallKindEnv storageNames eventIndexedEnv stmt1
+              else none
           | Stmt.returnValues
               (some (Expr.call (Expr.typeName _)
                 [Arg.positional (Expr.member _ "selector")])) => none
@@ -10822,6 +10887,66 @@ def Expr.callSingleStorageStructReturnDecl?
       | _ => none
   | _ => none
 
+/-- The declared single-return type of a call in the two shapes
+    `Expr.callSingleStorageStructReturnDecl?` recognises (`L.ref(s)` on a
+    library, `f(s)` on a contract/free function). -/
+def Expr.callSingleReturnDeclTy?
+    (contracts : List ContractDecl) (freeFunctions : List FunctionDecl) :
+    Expr -> Option Ty
+  | Expr.call (Expr.member (Expr.typeName (Ty.user libraryPath)) method) _ => do
+      let libraryName ← pathLast? libraryPath
+      let libraryDecl ← ContractDecl.findLibraryByName? contracts libraryName
+      let fn ← ContractDecl.findOrdinaryFunctionByName? libraryDecl method
+      match fn.returns with
+      | [ret] => some ret.ty
+      | _ => none
+  | Expr.call (Expr.ident name) _ => do
+      let fn ← freeFunctions.find? (fun fn => fn.name == some name)
+      match fn.returns with
+      | [ret] => some ret.ty
+      | _ => none
+  | _ => none
+
+/-- CALL-ROOTED ACCESS PATH: the declared (source) type of an access path
+    `f(..).x[k].y…` whose ROOT is a call to a single-return function. Only the
+    root is a call; every further step is a struct member (by name), an array
+    element, or a mapping value. `resolveStructs` cannot type a call result,
+    and `expandUsing` used to rewrite only a member taken DIRECTLY on the call
+    (`f().x`), so a member further down the path (`f().m[k].a`) stayed an
+    unresolved `.a` and the whole contract failed to lower. -/
+def Expr.callRootedPathDeclTy?
+    (contracts : List ContractDecl) (freeFunctions : List FunctionDecl) :
+    Expr -> Option Ty
+  | call@(Expr.call _ _) =>
+      Expr.callSingleReturnDeclTy? contracts freeFunctions call
+  | Expr.member base member => do
+      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      let path ← Ty.structPath? baseTy
+      let structName ← pathLast? path
+      let decl ← ContractDecls.findStructDeclByName? contracts structName
+      let field ← StructDecl.field? decl member
+      some field.ty
+  | Expr.index base _ => do
+      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      match baseTy with
+      | Ty.array elementTy _ => some elementTy
+      | Ty.mapping _ valueTy => some valueTy
+      | _ => none
+  | _ => none
+
+/-- The struct declaration a call-rooted access path (`f().m[k]`, `f().d`, …,
+    see `Expr.callRootedPathDeclTy?`) points at. The bare call itself is left
+    to `Expr.callSingleStorageStructReturnDecl?`. -/
+def Expr.callRootedPathStructDecl?
+    (contracts : List ContractDecl) (freeFunctions : List FunctionDecl) :
+    Expr -> Option StructDecl
+  | Expr.call _ _ => none
+  | expr => do
+      let ty ← Expr.callRootedPathDeclTy? contracts freeFunctions expr
+      let path ← Ty.structPath? ty
+      let structName ← pathLast? path
+      ContractDecls.findStructDeclByName? contracts structName
+
 def UsingFunction.rewriteExternalCall? (contracts : List ContractDecl)
     (freeFunctions : List FunctionDecl)
     (env : TypeEnv) (receiver : Expr) (method : Name)
@@ -11151,7 +11276,15 @@ def Expr.expandUsingFuel :
           -- recover the struct declaration from the callee and rewrite the field
           -- access to an index over the (expanded) call, which the storage-ref
           -- lowering handles. Non-call / non-struct-storage bases are untouched.
-          match Expr.callSingleStorageStructReturnDecl? contracts freeFunctions base with
+          -- The same holds for a member further down a call-rooted path
+          -- (`f(s).m[k].a`, `f(s).d.a`): type the path from the callee's
+          -- declared return (`Expr.callRootedPathStructDecl?`).
+          let structDecl? :=
+            match Expr.callSingleStorageStructReturnDecl? contracts freeFunctions base with
+            | some structDecl => some structDecl
+            | none =>
+                Expr.callRootedPathStructDecl? contracts freeFunctions base
+          match structDecl? with
           | some structDecl =>
               match StructDecl.fieldIndex? structDecl member with
               | some index =>
@@ -11485,6 +11618,7 @@ def Stmt.expandUsingInSeqFuel :
       | Stmt.continue => (Stmt.continue, env)
       | Stmt.unchecked body => (Stmt.unchecked (expandStmt body), env)
       | Stmt.inlineAssembly code => (Stmt.inlineAssembly code, env)
+      | Stmt.asmIdiom idiom => (Stmt.asmIdiom idiom, env)
       | Stmt.modifierPlaceholder => (Stmt.modifierPlaceholder, env)
 
 def Stmt.expandUsing (contracts : List ContractDecl)
@@ -11777,6 +11911,7 @@ def Stmt.rewriteLibraryInternalCallsFuel (libraryName : Name)
         (Stmt.rewriteLibraryInternalCallsFuel
           libraryName libraryFunctions env fuel body)
   | _ + 1, Stmt.inlineAssembly code => Stmt.inlineAssembly code
+  | _ + 1, Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
   | _ + 1, Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 termination_by fuel _ => fuel
 

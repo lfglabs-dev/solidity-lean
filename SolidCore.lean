@@ -160,3 +160,7 @@ import SolidCore.Witness.EnumMappingKeyContract
 import SolidCore.Witness.DirtyStorageBytesDelete
 import SolidCore.Witness.SignedArrayMemberCopy
 import SolidCore.Witness.ModularArgumentOrder
+import SolidCore.Witness.StorageCallRootedPath
+import SolidCore.Witness.Erc7201NamespacedStorage
+import SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable
+import SolidCore.Witness.EncodeCallBuiltinMemberNames

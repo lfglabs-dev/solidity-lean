@@ -8769,6 +8769,13 @@ inductive Stmt where
   | storageAliasAssignPath : String -> String -> List Expr -> Stmt
   | storageAliasAssignFrom : String -> String -> Stmt
   | storageAliasAssignFromPath : String -> String -> List Expr -> Stmt
+  /-- Re-point an existing storage-pointer binding to a CONSTANT slot, with the
+      layout of the pointer's declared type at that slot. The meaning of the
+      ERC-7201 assembly idiom `assembly { r.slot := C }`
+      (`docs/assembly-idioms.md`): the result is the same early-bound
+      `Value.storageSlotRef` a `T storage p = s.inner;` bind produces, so every
+      later use resolves fields, packing and mapping/array slots from `C`. -/
+  | storageAliasAssignSlot : String -> Word -> StorageLayout -> Stmt
   | exprStmt : Expr -> Stmt
   | assign : LValue -> Expr -> Stmt
   | assignTuple : List (Option LValue) -> Expr -> Stmt
@@ -9173,6 +9180,8 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
   | Stmt.storageAliasAssignFromPath aliasName source indexes =>
       Stmt.storageAliasAssignFromPath aliasName source
         (Expr.normalizeStorageValueUsesList StoragePosition.valueUse indexes)
+  | Stmt.storageAliasAssignSlot aliasName slot layout =>
+      Stmt.storageAliasAssignSlot aliasName slot layout
   | Stmt.exprStmt expr =>
       Stmt.exprStmt
         (Expr.normalizeStorageValueUses StoragePosition.pointerUse expr)
@@ -9982,6 +9991,13 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
                             (Result.reverted runtime RevertData.typeMismatch)
                   | Except.error err => pure (Result.reverted runtime err)
               | Except.error err => pure (Result.reverted runtime err)
+          | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.storageAliasAssignSlot name slot layout =>
+          match
+            runtime.assignStorageRefValue? name
+              (Value.storageSlotRef slot layout)
+          with
+          | some updated => pure (Result.normal updated)
           | none => pure (Result.reverted runtime RevertData.typeMismatch)
       | Stmt.exprStmt expr => do
           match ← (Expr.eval

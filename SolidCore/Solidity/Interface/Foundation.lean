@@ -346,6 +346,7 @@ def Stmt.inlineConstantsFuel : Nat -> ConstantEnv -> Stmt -> Stmt
       | Stmt.continue => Stmt.continue
       | Stmt.unchecked body => Stmt.unchecked (inlineStmt body)
       | Stmt.inlineAssembly code => Stmt.inlineAssembly code
+      | Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
       | Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 
 /-- Rewrite a statement list in source order. A local declaration shadows a
@@ -533,6 +534,7 @@ def Stmt.rewriteSuperCallsFuel (contractName : Name) : Nat -> Stmt -> Stmt
       | Stmt.continue => Stmt.continue
       | Stmt.unchecked body => Stmt.unchecked (rewriteStmt body)
       | Stmt.inlineAssembly code => Stmt.inlineAssembly code
+      | Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
       | Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 
 def CatchClause.rewriteSuperCallsFuel (contractName : Name) :
@@ -740,6 +742,7 @@ def Stmt.rewriteBaseCallsFuel (baseNames stateNames : List Name) :
       | Stmt.continue => Stmt.continue
       | Stmt.unchecked body => Stmt.unchecked (rewriteStmt body)
       | Stmt.inlineAssembly code => Stmt.inlineAssembly code
+      | Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
       | Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 
 def CatchClause.rewriteBaseCallsFuel (baseNames stateNames : List Name) :
@@ -1228,6 +1231,7 @@ def Stmt.resolveUserTypesFuel : Nat -> UserTypeEnv -> Stmt -> Stmt
       | Stmt.continue => Stmt.continue
       | Stmt.unchecked body => Stmt.unchecked (resolveStmt body)
       | Stmt.inlineAssembly code => Stmt.inlineAssembly code
+      | Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
       | Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 
 def CatchClause.resolveUserTypesFuel :
@@ -1565,6 +1569,7 @@ def Stmt.resolveEnumsFuel : Nat -> EnumEnv -> Stmt -> Stmt
       | Stmt.continue => Stmt.continue
       | Stmt.unchecked body => Stmt.unchecked (resolveStmt body)
       | Stmt.inlineAssembly code => Stmt.inlineAssembly code
+      | Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
       | Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 
 def CatchClause.resolveEnumsFuel :
@@ -2207,6 +2212,7 @@ def Stmt.resolveStructsInSeqFuel :
       | Stmt.continue => (Stmt.continue, typeEnv)
       | Stmt.unchecked body => (Stmt.unchecked (resolveStmt body), typeEnv)
       | Stmt.inlineAssembly code => (Stmt.inlineAssembly code, typeEnv)
+      | Stmt.asmIdiom idiom => (Stmt.asmIdiom idiom, typeEnv)
       | Stmt.modifierPlaceholder => (Stmt.modifierPlaceholder, typeEnv)
 
 end
@@ -6283,12 +6289,13 @@ def Expr.functionPointerSelectorCore? (storageNames : List Name)
       let elseCore ← Expr.functionPointerSelectorCore? storageNames elsePointer argTys
       some (SolidCore.Solidity.Source.Expr.ternary condCore thenCore elseCore)
   | Expr.member _ name => do
-      if name == "call" || name == "staticcall" ||
-          name == "delegatecall" || name == "send" ||
-          name == "transfer" then
-        none
-      else
-        some ()
+      -- No reserved-name filter here. The checked pipeline only reaches this
+      -- point after `TypeCheck.resolveEncodeCallFunction` has resolved the
+      -- member as an EXTERNAL function of a contract/interface type (an
+      -- address receiver is rejected there), so a member spelled like an
+      -- address builtin (`transfer`, `send`, `call`, …) is the contract's own
+      -- function — `abi.encodeCall(token.transfer, (to, v))` must select
+      -- `transfer(address,uint256)`, exactly like any other member name.
       let signature ← externalFunctionSignature? name argTys
       some
         (SolidCore.Solidity.Source.Expr.word

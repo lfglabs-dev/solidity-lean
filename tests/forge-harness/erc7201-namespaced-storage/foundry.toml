@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/erc7201-namespaced-storage/out"
+cache_path = "../../.foundry-suites/erc7201-namespaced-storage/cache"
+evm_version = "cancun"

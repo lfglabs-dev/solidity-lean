@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/encodecall-builtin-member-names/out"
+cache_path = "../../.foundry-suites/encodecall-builtin-member-names/cache"
+evm_version = "cancun"
