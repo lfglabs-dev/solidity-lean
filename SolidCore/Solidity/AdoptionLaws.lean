@@ -19,34 +19,26 @@ namespace Source
 
 /-! ### Ord bridge instances for the shared `UInt256`
 
-`EvmYul.UInt256` derives `Ord` structurally (compare on the wrapped `Fin`,
-then `.then .eq`); the Batteries RBMap lemmas are gated on `Std.TransCmp` /
-`Std.LawfulEqCmp`, which `Fin`'s compare has and the derived structure compare
-inherits through the bridge below. -/
+`EvmYul.UInt256` orders by `EvmYul.uint256Cmp` (compare on the underlying
+natural value); its `Ord` instance is reducibly that function, and the pinned
+package already provides the `Std.TransCmp` / `Std.LawfulEqCmp` laws for it.
+The instances below restate those laws for the `compare` spelling used by the
+statements in this file (the `Std.TreeMap` lemmas are gated on them). -/
 
 theorem UInt256.compare_def (a b : EvmYul.UInt256) :
-    compare a b = compare a.val b.val := by
-  cases a; cases b
-  simp [compare, EvmYul.instOrdUInt256.ord]
+    compare a b = compare a.val b.val := rfl
 
 instance : Std.OrientedCmp
-    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) where
-  eq_swap {a b} := by
-    rw [UInt256.compare_def, UInt256.compare_def]
-    exact Std.OrientedCmp.eq_swap
+    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) :=
+  inferInstanceAs (Std.OrientedCmp EvmYul.uint256Cmp)
 
 instance : Std.TransCmp
-    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) where
-  isLE_trans {a b c} h₁ h₂ := by
-    rw [UInt256.compare_def] at h₁ h₂ ⊢
-    exact Std.TransCmp.isLE_trans h₁ h₂
+    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) :=
+  inferInstanceAs (Std.TransCmp EvmYul.uint256Cmp)
 
 instance : Std.LawfulEqCmp
-    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) where
-  eq_of_compare {a b} h := by
-    rw [UInt256.compare_def] at h
-    cases a; cases b
-    exact congrArg EvmYul.UInt256.mk (Std.LawfulEqCmp.eq_of_compare h)
+    (compare : EvmYul.UInt256 → EvmYul.UInt256 → Ordering) :=
+  inferInstanceAs (Std.LawfulEqCmp EvmYul.uint256Cmp)
 
 /-! ### The round-trip law (mirror of `ofYulShared_installYulShared`) -/
 
@@ -81,7 +73,7 @@ theorem norm_u256ToWord (u : EvmYul.UInt256) :
 theorem wordToU256_norm (x : Word) :
     wordToU256 (SolidCore.Solidity.Shared.norm x) = wordToU256 x := by
   apply congrArg EvmYul.UInt256.mk
-  apply Fin.ext
+  apply BitVec.eq_of_toNat_eq
   show SolidCore.Solidity.Shared.norm x % _ = x % _
   simp only [SolidCore.Solidity.Shared.norm,
     SolidCore.Solidity.Shared.wordModulus]
@@ -92,8 +84,8 @@ theorem wordToU256_u256ToWord (u : EvmYul.UInt256) :
   cases u with
   | mk v =>
       apply congrArg EvmYul.UInt256.mk
-      apply Fin.ext
-      show v.val % _ = v.val
+      apply BitVec.eq_of_toNat_eq
+      show v.toNat % _ = v.toNat
       exact Nat.mod_eq_of_lt v.isLt
 
 theorem wordEq_iff_norm (a b : Word) :
@@ -171,15 +163,15 @@ theorem u256ToWord_beq_norm_eq (u : EvmYul.UInt256) (k : Word) :
     rw [e1, e2]
 
 /-- Folding a list of word pairs into an `EvmYul.Storage` (each key/value sent
-    through `wordToU256`) is a last-write-wins insert: the resulting `find?` is
+    through `wordToU256`) is a last-write-wins insert: the resulting `get?` is
     the *reverse* first match on the source list, falling back to `init`. Keys
     are unique in the sources we use, so reverse/forward first match coincide. -/
 theorem find?_storage_foldl (L : List (Word × Word)) (init : EvmYul.Storage)
     (k : Word) :
-    (L.foldl (fun acc kv => acc.insert (wordToU256 kv.1) (wordToU256 kv.2)) init).find?
+    (L.foldl (fun acc kv => acc.insert (wordToU256 kv.1) (wordToU256 kv.2)) init).get?
         (wordToU256 k)
       = (L.reverse.find? (fun kv => wordEq kv.1 k)).elim
-          (init.find? (wordToU256 k)) (fun kv => some (wordToU256 kv.2)) := by
+          (init.get? (wordToU256 k)) (fun kv => some (wordToU256 kv.2)) := by
   induction L generalizing init with
   | nil => simp
   | cons kv t ih =>
@@ -189,24 +181,21 @@ theorem find?_storage_foldl (L : List (Word × Word)) (init : EvmYul.Storage)
       | some w => simp
       | none =>
           simp only [Option.none_or, List.find?_cons, List.find?_nil]
+          rw [Std.TreeMap.get?_eq_getElem?, Std.TreeMap.get?_eq_getElem?,
+            Std.TreeMap.getElem?_insert]
           by_cases hb : wordEq kv.1 k = true
-          · have hc : compare (wordToU256 k) (wordToU256 kv.1) = Ordering.eq := by
-              rw [compare_wordToU256_eq_iff, wordEq_iff_norm]
-              exact ((wordEq_iff_norm _ _).1 hb).symm
-            simp only [hb, Option.elim]
-            rw [Batteries.RBMap.find?_insert_of_eq _ hc]
+          · have hc : EvmYul.uint256Cmp (wordToU256 kv.1) (wordToU256 k) =
+                Ordering.eq :=
+              (compare_wordToU256_eq_iff kv.1 k).2 hb
+            simp only [hb, hc, Option.elim, if_true]
           · have hbf : wordEq kv.1 k = false := by
               cases hh : wordEq kv.1 k
               · rfl
               · exact absurd hh hb
-            have hc : compare (wordToU256 k) (wordToU256 kv.1) ≠ Ordering.eq := by
-              intro hcontra
-              have hkk : wordEq k kv.1 = true := (compare_wordToU256_eq_iff k kv.1).1 hcontra
-              have hsym : wordEq kv.1 k = true := by
-                rw [wordEq_iff_norm] at hkk ⊢; exact hkk.symm
-              exact hb hsym
-            simp only [hbf, Option.elim]
-            rw [Batteries.RBMap.find?_insert_of_ne _ hc]
+            have hc : EvmYul.uint256Cmp (wordToU256 kv.1) (wordToU256 k) ≠
+                Ordering.eq :=
+              fun hcontra => hb ((compare_wordToU256_eq_iff kv.1 k).1 hcontra)
+            simp only [hbf, hc, Option.elim, if_false]
 
 /-- First-match `find?` is determined by membership + uniqueness. -/
 theorem list_find?_eq_some_of_unique {α : Type} {l : List α} {p : α → Bool}
@@ -231,47 +220,56 @@ theorem list_find?_eq_some_of_unique {α : Type} {l : List α} {p : α → Bool}
         simp only [List.find?, ha']
         exact ih hy' (fun z hz hpz => huniq z (List.mem_cons_of_mem _ hz) hpz)
 
-/-- Bridge: `RBMap.findEntry?` is exactly the first `toList` entry whose key
-    compares equal (sortedness makes it unique). -/
-theorem toList_find?_eq_findEntry? (T : EvmYul.Storage) (u : EvmYul.UInt256) :
+/-- Two `toList` entries whose keys both compare equal to the same query are
+    the same entry (keys of a `Std.TreeMap` are unique, and `uint256Cmp` is
+    lawful, so the key is the query itself). -/
+theorem storage_mem_toList_unique {T : EvmYul.Storage} {u : EvmYul.UInt256}
+    {x y : EvmYul.UInt256 × EvmYul.UInt256}
+    (hx : x ∈ T.toList) (hy : y ∈ T.toList)
+    (hxe : compare u x.1 = Ordering.eq) (hye : compare u y.1 = Ordering.eq) :
+    x = y := by
+  have hx1 : u = x.1 := Std.LawfulEqCmp.compare_eq_iff_eq.1 hxe
+  have hy1 : u = y.1 := Std.LawfulEqCmp.compare_eq_iff_eq.1 hye
+  have hxg : T[x.1]? = some x.2 :=
+    Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 (by rw [Prod.mk.eta]; exact hx)
+  have hyg : T[y.1]? = some y.2 :=
+    Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 (by rw [Prod.mk.eta]; exact hy)
+  rw [← hx1] at hxg
+  rw [← hy1] at hyg
+  rw [hxg] at hyg
+  calc x = (x.1, x.2) := Prod.mk.eta.symm
+    _ = (y.1, y.2) := by rw [← hx1, ← hy1, Option.some.inj hyg]
+    _ = y := Prod.mk.eta
+
+/-- Bridge: the first `toList` entry whose key compares equal to `u` is exactly
+    the `get?` lookup of `u`, paired with `u` itself (`uint256Cmp` is lawful, so
+    the only key comparing equal to `u` is `u`). -/
+theorem toList_find?_eq_get? (T : EvmYul.Storage) (u : EvmYul.UInt256) :
     T.toList.find? (fun kv => compare u kv.1 == Ordering.eq) =
-      T.findEntry? u := by
-  cases hFind : T.findEntry? u with
-  | some y =>
-      have hMem := (Batteries.RBMap.findEntry?_some.1 hFind)
-      apply list_find?_eq_some_of_unique hMem.1
-      · simp [hMem.2]
+      (T.get? u).map (fun v => (u, v)) := by
+  cases hFind : T.get? u with
+  | some v =>
+      have hMem : (u, v) ∈ T.toList := by
+        rw [Std.TreeMap.mem_toList_iff_getElem?_eq_some]
+        rw [Std.TreeMap.get?_eq_getElem?] at hFind
+        exact hFind
+      apply list_find?_eq_some_of_unique hMem
+      · simp
       · intro z hz hpz
         have hzEq : compare u z.1 = Ordering.eq := by
           cases hc : compare u z.1 <;> simp_all
-        -- two toList entries whose keys both compare .eq to u are the same
-        -- entry, by sortedness (mem_toList_unique on the pair order).
-        have hyz : Ordering.byKey Prod.fst compare z y = Ordering.eq := by
-          show compare z.1 y.1 = Ordering.eq
-          have h₁ : compare z.1 u = Ordering.eq := by
-            have hs := Std.OrientedCmp.eq_swap
-              (cmp := compare) (a := z.1) (b := u)
-            rw [hs, hzEq]
-            rfl
-          have h₂ := Std.TransCmp.congr_left (cmp := compare) h₁ (c := y.1)
-          rw [h₂]
-          exact hMem.2
-        exact Batteries.RBSet.mem_toList_unique hz hMem.1 hyz
+        have huu : compare u (u, v).1 = Ordering.eq := Std.ReflCmp.compare_self
+        exact storage_mem_toList_unique hz hMem hzEq huu
   | none =>
       apply List.find?_eq_none.2
-      intro z hz
-      by_contra hpz
+      intro z hz hpz
       have hzEq : compare u z.1 = Ordering.eq := by
         cases hc : compare u z.1 <;> simp_all
-      have hMemP : Batteries.RBSet.MemP (fun kv => compare u kv.1) T := by
-        exact Batteries.RBNode.memP_def.2
-          ⟨z, Batteries.RBSet.mem_toList.1 hz, hzEq⟩
-      have := (Batteries.RBSet.memP_iff_findP?.1 hMemP)
-      rcases this with ⟨y, hy⟩
-      rw [show T.findEntry? u = T.findP? (fun kv => compare u kv.1) from rfl]
-        at hFind
-      rw [hFind] at hy
-      cases hy
+      have hzu : u = z.1 := Std.LawfulEqCmp.compare_eq_iff_eq.1 hzEq
+      have hzg : T[z.1]? = some z.2 :=
+        Std.TreeMap.mem_toList_iff_getElem?_eq_some.1 (by rw [Prod.mk.eta]; exact hz)
+      rw [Std.TreeMap.get?_eq_getElem?, hzu, hzg] at hFind
+      cases hFind
 
 /-- On a list with at most one match for `p`, reversing before `find?` gives the
     same result: the unique match is found regardless of direction. -/
@@ -314,10 +312,10 @@ theorem getElem?_storage_foldl (L : List (EvmYul.UInt256 × EvmYul.UInt256))
             simp [hb]
 
 /-- Looking up the round-tripped `EvmYul.Storage` in the rebuilt `StorageMap` is
-    exactly the RBMap lookup. -/
+    exactly the tree-map lookup. -/
 theorem lookup?_storageToWordMap (T : EvmYul.Storage) (k : Word) :
     StorageMap.lookup? (storageToWordMap T) k =
-      (T.find? (wordToU256 k)).map u256ToWord := by
+      (T.get? (wordToU256 k)).map u256ToWord := by
   have hfun : (fun (acc : StorageMap) (kv : EvmYul.UInt256 × EvmYul.UInt256) =>
       StorageMap.insertLoop acc (u256ToWord kv.1) (u256ToWord kv.2)) =
       (fun acc kv => Std.HashMap.insert acc (u256ToWord kv.1) (u256ToWord kv.2)) := by
@@ -332,24 +330,14 @@ theorem lookup?_storageToWordMap (T : EvmYul.Storage) (k : Word) :
       simpa using hpx
     have hye : compare (wordToU256 k) y.1 = Ordering.eq := by
       simpa using hpy
-    have hxy : Ordering.byKey Prod.fst compare x y = Ordering.eq := by
-      show compare x.1 y.1 = Ordering.eq
-      have h₁ : compare x.1 (wordToU256 k) = Ordering.eq := by
-        have hs := Std.OrientedCmp.eq_swap
-          (cmp := compare) (a := x.1) (b := wordToU256 k)
-        rw [hs, hxe]; rfl
-      have h₂ := Std.TransCmp.congr_left (cmp := compare) h₁ (c := y.1)
-      rw [h₂]; exact hye
-    exact Batteries.RBSet.mem_toList_unique hx hy hxy)]
-  rw [toList_find?_eq_findEntry?]
-  show (T.findEntry? (wordToU256 k)).elim none (fun kv => some (u256ToWord kv.2)) =
-    ((T.findEntry? (wordToU256 k)).map (·.2)).map u256ToWord
-  cases T.findEntry? (wordToU256 k) <;> rfl
+    exact storage_mem_toList_unique hx hy hxe hye)]
+  rw [toList_find?_eq_get?]
+  cases T.get? (wordToU256 k) <;> rfl
 
 /-- Rebuilding an `EvmYul.Storage` from a well-formed `StorageMap` and reading
     it back yields the original HashMap lookup (through `wordToU256`). -/
 theorem find?_wordMapToStorage (m : StorageMap) (hm : StorageMap.WF m) (k : Word) :
-    (wordMapToStorage m).find? (wordToU256 k) =
+    (wordMapToStorage m).get? (wordToU256 k) =
       (StorageMap.lookup? m k).map wordToU256 := by
   have hz_props : ∀ z ∈ Std.HashMap.toList m, wordEq z.1 k = true →
       z.1 = SolidCore.Solidity.Shared.norm k ∧
@@ -366,14 +354,14 @@ theorem find?_wordMapToStorage (m : StorageMap) (hm : StorageMap.WF m) (k : Word
     rw [hz1] at hz2; exact hz2
   have hlk : StorageMap.lookup? m k = m[SolidCore.Solidity.Shared.norm k]? := by
     unfold StorageMap.lookup?; rw [Std.HashMap.get?_eq_getElem?]
-  have hfold : (wordMapToStorage m).find? (wordToU256 k) =
+  have hfold : (wordMapToStorage m).get? (wordToU256 k) =
       (m.toList.foldl (fun (acc : EvmYul.Storage) kv =>
         acc.insert (wordToU256 kv.1) (wordToU256 kv.2))
-        default).find? (wordToU256 k) := by
+        default).get? (wordToU256 k) := by
     unfold wordMapToStorage
     rw [Std.HashMap.fold_eq_foldl_toList]
   rw [hfold, find?_storage_foldl]
-  have hdef : (default : EvmYul.Storage).find? (wordToU256 k) = none := rfl
+  have hdef : (default : EvmYul.Storage).get? (wordToU256 k) = none := rfl
   rw [hdef, hlk]
   cases hg : m[SolidCore.Solidity.Shared.norm k]? with
   | some v =>
@@ -430,22 +418,17 @@ return the adopted world verbatim, so for them the echo re-adoption is
 
 theorem snapshotWorld_find_self (context : Context) (s : State)
     (h : s.envWorld? = none ∨ s.worldMutatedSinceAdoption = true) :
-    (snapshotWorld context s).accounts.find? (wordToAddress context.self) =
+    (snapshotWorld context s).accounts.get? (wordToAddress context.self) =
       some (snapshotSelfAccount context s) := by
-  have hEq : compare (wordToAddress context.self)
-      (wordToAddress context.self) = Ordering.eq :=
-    Std.LawfulEqCmp.compare_eq_iff_eq.2 rfl
   cases hw : s.envWorld? with
   | none =>
-      simp [snapshotWorld, hw, snapshotWorldSeed,
-        Batteries.RBMap.find?_insert_of_eq _ hEq]
+      simp [snapshotWorld, hw, snapshotWorldSeed]
   | some w =>
       have hm : s.worldMutatedSinceAdoption = true := by
         rcases h with h | h
         · rw [hw] at h; cases h
         · exact h
-      simp [snapshotWorld, hw, hm,
-        Batteries.RBMap.find?_insert_of_eq _ hEq]
+      simp [snapshotWorld, hw, hm]
 
 /-- Echo adoption is a no-op on every interpreter-observable state component
     (the rebuild branches; adopted-clean states are covered exactly by
@@ -470,17 +453,20 @@ theorem adoptWorld_echo_noop (context : Context) (s : State)
       s.selfdestructs := by
   have hSelf := snapshotWorld_find_self context s h
   have hAcct :
-      ((snapshotWorld context s).accounts.find?
+      ((snapshotWorld context s).accounts.get?
         (wordToAddress context.self)).getD default =
         snapshotSelfAccount context s := by
     rw [hSelf]; rfl
+  have hAcct' :
+      ((snapshotWorld context s).accounts[wordToAddress context.self]?).getD
+        default = snapshotSelfAccount context s := hAcct
   have hStorage : (adoptWorld (snapshotWorld context s) context s).storage =
       storageToWordMap (wordMapToStorage s.storage) := by
-    simp [adoptWorld, hAcct, snapshotSelfAccount]
+    simp [adoptWorld, hAcct', snapshotSelfAccount]
   have hTransient :
       (adoptWorld (snapshotWorld context s) context s).transient =
         storageToWordMap (wordMapToStorage s.transient) := by
-    simp [adoptWorld, hAcct, snapshotSelfAccount]
+    simp [adoptWorld, hAcct', snapshotSelfAccount]
   refine ⟨?_, ?_, ?_, ?_, rfl, rfl, rfl, rfl⟩
   · intro k
     unfold State.loadSlot
@@ -490,11 +476,11 @@ theorem adoptWorld_echo_noop (context : Context) (s : State)
     unfold State.loadTransientSlot
     rw [hTransient, lookup?_roundtrip s.transient hTransientWF]
     cases StorageMap.lookup? s.transient k <;> rfl
-  · show u256ToWord ((((snapshotWorld context s)).accounts.find?
+  · show u256ToWord ((((snapshotWorld context s)).accounts.get?
         (wordToAddress context.self)).getD default).balance = _
     rw [hAcct]
     rfl
-  · show u256ToWord ((((snapshotWorld context s)).accounts.find?
+  · show u256ToWord ((((snapshotWorld context s)).accounts.get?
         (wordToAddress context.self)).getD default).nonce = _
     rw [hAcct]
     rfl
