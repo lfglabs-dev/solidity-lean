@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/storage-call-rooted-path/out"
+cache_path = "../../.foundry-suites/storage-call-rooted-path/cache"
+evm_version = "cancun"
