@@ -2327,7 +2327,7 @@ def evmLogEntryToShared (e : EvmYul.LogEntry) :
     data := byteArrayToBytes e.data }
 
 def addressSetOfWords (words : List Word) :
-    Batteries.RBSet EvmCompiler.Simulation.OpenAddress compare :=
+    Std.TreeSet EvmCompiler.Simulation.OpenAddress compare :=
   words.foldl (fun acc w => acc.insert (wordToAddress w)) default
 
 /-- Canonical log series: the adopted prefix (whatever the last answered
@@ -2357,7 +2357,7 @@ def snapshotSelfAccount (context : Context) (state : State) :
     codeBytes :=
       match state.envWorld? with
       | some w =>
-          match w.accounts.find? (wordToAddress context.self) with
+          match w.accounts.get? (wordToAddress context.self) with
           | some account => account.codeBytes
           | none => ByteArray.empty
       | none =>
@@ -2455,7 +2455,7 @@ def snapshotWorld (context : Context) (state : State) :
 def adoptWorld (postWorld : SolidCore.Solidity.Shared.OpenWorld)
     (context : Context) (state : State) : State :=
   let selfAccount :=
-    (postWorld.accounts.find? (wordToAddress context.self)).getD default
+    (postWorld.accounts.get? (wordToAddress context.self)).getD default
   { state with
     storage := storageToWordMap selfAccount.storage
     transient := storageToWordMap selfAccount.transientStorage
@@ -2479,7 +2479,7 @@ missing from the answered world reads as nonexistent (balance 0, no code). -/
 
 def State.envAccount? (state : State) (addr : Word) :
     Option EvmCompiler.Simulation.OpenAccount :=
-  state.envWorld?.bind (fun w => w.accounts.find? (wordToAddress addr))
+  state.envWorld?.bind (fun w => w.accounts.get? (wordToAddress addr))
 
 def State.envAccountBalance (state : State) (context : Context)
     (addr : Word) : Word :=
@@ -2932,7 +2932,7 @@ def debitWorldSelf (world : SolidCore.Solidity.Shared.OpenWorld)
     world
   else
     let addr := wordToAddress self
-    let account := (world.accounts.find? addr).getD default
+    let account := (world.accounts.get? addr).getD default
     let balance := u256ToWord account.balance
     let balance' :=
       if balance >= debit then
@@ -2953,7 +2953,7 @@ def creditWorldAccount (world : SolidCore.Solidity.Shared.OpenWorld)
     world
   else
     let a := wordToAddress addr
-    let account := (world.accounts.find? a).getD default
+    let account := (world.accounts.get? a).getD default
     { world with
       accounts :=
         world.accounts.insert a
@@ -2969,7 +2969,7 @@ def setWorldAccountBalance (world : SolidCore.Solidity.Shared.OpenWorld)
     (addr : Word) (amount : Word) :
     SolidCore.Solidity.Shared.OpenWorld :=
   let a := wordToAddress addr
-  let account := (world.accounts.find? a).getD default
+  let account := (world.accounts.get? a).getD default
   { world with
     accounts :=
       world.accounts.insert a
@@ -3003,7 +3003,7 @@ def PostDelta.apply (delta : PostDelta) (self : Word)
     (world : SolidCore.Solidity.Shared.OpenWorld) :
     SolidCore.Solidity.Shared.OpenWorld :=
   let selfAddr := wordToAddress self
-  let selfAccount := (world.accounts.find? selfAddr).getD default
+  let selfAccount := (world.accounts.get? selfAddr).getD default
   let selfAccount :=
     { selfAccount with
       storage :=
@@ -3026,7 +3026,7 @@ def PostDelta.apply (delta : PostDelta) (self : Word)
     delta.otherAccounts.foldl
       (fun (acc : EvmYul.AddrMap EvmCompiler.Simulation.OpenAccount) entry =>
         let addr := wordToAddress entry.1
-        let account := (acc.find? addr).getD default
+        let account := (acc.get? addr).getD default
         acc.insert addr
           { account with
             balance :=

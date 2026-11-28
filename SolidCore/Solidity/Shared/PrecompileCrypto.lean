@@ -1,4 +1,4 @@
-import EvmYul.SpongeHash.Keccak256
+import SolidCore.Vendor.PureKeccak256
 
 /-!
 Pure, total implementations of the cryptographic cores behind the EVM
@@ -156,7 +156,7 @@ def ecrecoverBytes (input : Bytes) : Bytes :=
   | none => []
   | some (qx, qy) =>
       let pub := natToBytesBE 32 qx ++ natToBytesBE 32 qy
-      let hash := EvmYul.SpongeHash.Keccak256.keccak256Bytes pub
+      let hash := SolidCore.Vendor.SpongeHash.Keccak256.keccak256Bytes pub
       List.replicate 12 0 ++ hash.drop 12
 
 /-! ### BN254 / alt_bn128 G1 (precompiles 0x6, 0x7) -/

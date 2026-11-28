@@ -820,7 +820,7 @@ def encodeReturnOutputForDispatch? (dispatchKind : AbiDispatchKind)
   match dispatchKind, returns, values with
   | AbiDispatchKind.fallback, [], [] => some []
   | AbiDispatchKind.fallback,
-      [{ ty := Ty.bytesCalldata, name := _ }], [Value.bytes bytes] =>
+      [{ ty := Ty.bytesCalldata, name := _, isStorageRef := _ }], [Value.bytes bytes] =>
       some (normalizeBytes bytes)
   | _, _, _ => encodeValues? (returns.map BindingDecl.ty) values
 
@@ -864,7 +864,7 @@ def FunctionDef.encodeFallbackOutput? (function : FunctionDef)
     (values : List Value) : Option Bytes :=
   match function.returns, values with
   | [], [] => some []
-  | [{ ty := Ty.bytesCalldata, name := _ }], [Value.bytes bytes] =>
+  | [{ ty := Ty.bytesCalldata, name := _, isStorageRef := _ }], [Value.bytes bytes] =>
       some (normalizeBytes bytes)
   | _, _ => encodeValues? (function.returns.map BindingDecl.ty) values
 

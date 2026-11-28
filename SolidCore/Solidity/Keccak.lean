@@ -1,4 +1,4 @@
-import EvmYul.SpongeHash.Keccak256
+import SolidCore.Vendor.PureKeccak256
 
 /-!
 Keccak-256, re-exported from the pinned EVMYulLean package.
@@ -25,22 +25,22 @@ namespace Keccak
 abbrev Byte := Nat
 
 abbrev keccak256Bytes : List Byte → List Byte :=
-  EvmYul.SpongeHash.Keccak256.keccak256Bytes
+  SolidCore.Vendor.SpongeHash.Keccak256.keccak256Bytes
 
 abbrev bytesOfString : String → List Byte :=
-  EvmYul.SpongeHash.Keccak256.bytesOfString
+  SolidCore.Vendor.SpongeHash.Keccak256.bytesOfString
 
 abbrev keccak256String : String → List Byte :=
-  EvmYul.SpongeHash.Keccak256.keccak256String
+  SolidCore.Vendor.SpongeHash.Keccak256.keccak256String
 
 abbrev wordFromBytesBE : List Byte → Nat :=
-  EvmYul.SpongeHash.Keccak256.wordFromBytesBE
+  SolidCore.Vendor.SpongeHash.Keccak256.wordFromBytesBE
 
 abbrev selector4 : String → Nat :=
-  EvmYul.SpongeHash.Keccak256.selector4
+  SolidCore.Vendor.SpongeHash.Keccak256.selector4
 
 abbrev digestWord : String → Nat :=
-  EvmYul.SpongeHash.Keccak256.digestWord
+  SolidCore.Vendor.SpongeHash.Keccak256.digestWord
 
 end Keccak
 end Source

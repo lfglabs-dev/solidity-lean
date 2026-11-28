@@ -2,15 +2,13 @@ import Lake
 open Lake DSL
 
 require evmyul from git
-  "https://github.com/danrobinson/EVMYulLean.git" @ "b08573c65e33feb5331abe2b7c1d76be89bb8eff"
+  "https://github.com/lfglabs-dev/EVMYulLean.git" @ "36c20dd054723f9003b1c956bb793828c0d5c912"
 
 -- The shared "language of composition": the interaction monad, Query/Answer,
 -- OpenWorld, and ForwardRel, extracted verbatim from evm-compiler. Consumed as a
 -- Lake path dependency (a sibling git repo); promote to a git URL later. A
 -- hash-check (scripts/check_shared_interaction_hashes.py) guarantees its
 -- Simulation sources stay byte-identical to evm-compiler's.
-require «evm-interaction» from git
-  "https://github.com/danrobinson/evm-interaction.git" @ "c939817c55f966dab97e1ba8df05ceca1fdfbdb2"
 
 package «solidity-lean» where
   leanOptions := #[
@@ -20,6 +18,13 @@ package «solidity-lean» where
 -- The default root retains every proof and witness in the full build.
 @[default_target]
 lean_lib SolidCore where
+
+-- PORT SPIKE: the 3 evm-interaction Simulation modules vendored verbatim.
+lean_lib EvmInteraction where
+  roots := #[`EvmInteraction]
+  globs := #[`EvmInteraction.Simulation.Interaction,
+             `EvmInteraction.Simulation.OpenWorld, `EvmInteraction.Simulation.Outcome].map Lake.Glob.one
+  moreLeanArgs := #["-DautoImplicit=false", "-Dlinter.all=false"]
 
 -- The giant statement-lowering mutual block takes much longer to optimize in
 -- C than to execute once per prepared fixture. Keep its development build cheap;
