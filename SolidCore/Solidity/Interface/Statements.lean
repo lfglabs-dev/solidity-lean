@@ -6027,11 +6027,29 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                   match returnTys with
                   | [] => Stmt.toCore? storageNames fallback
                   | _ :: _ =>
-                      match
-                          returnValuesCoreWithReturnTys? storageNames env
-                            returnTys thenExpr,
-                          returnValuesCoreWithReturnTys? storageNames env
+                      -- A branch that is not a plain value (e.g. a call
+                      -- returning several values, internal or external) is
+                      -- lowered as its own `return branch;` statement: solc
+                      -- evaluates the condition, then only the chosen branch.
+                      let thenCore? :=
+                        match returnValuesCoreWithReturnTys? storageNames env
+                            returnTys thenExpr with
+                        | some core => some core
+                        | none =>
+                            Stmt.toCoreWithInternalCalls? internalFuel
+                              storageRefEnv env externalCallKindEnv storageNames
+                              modifiers functions freeFunctions returnTys
+                              (Stmt.returnValues (some thenExpr))
+                      let elseCore? :=
+                        match returnValuesCoreWithReturnTys? storageNames env
                             returnTys elseExpr with
+                        | some core => some core
+                        | none =>
+                            Stmt.toCoreWithInternalCalls? internalFuel
+                              storageRefEnv env externalCallKindEnv storageNames
+                              modifiers functions freeFunctions returnTys
+                              (Stmt.returnValues (some elseExpr))
+                      match thenCore?, elseCore? with
                       | some thenCore, some elseCore =>
                           FunctionDecl.conditionUseCoreWithInternalCalls?
                             internalFuel storageRefEnv env externalCallKindEnv

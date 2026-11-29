@@ -16121,6 +16121,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "return-conditional-tuple-call",
+   "description": "CONDITIONAL RETURN WITH TUPLE-VALUED CALL BRANCHES: return c ? f(..) : g(..) where both branches return several values did not lower, because the conditional-return arm lowered each branch only as a plain value. A branch that is not a plain value is now lowered as its own return statement under the condition (if (c) return f(..); else return g(..);), matching solc's evaluation: the condition once, then only the chosen branch. Covers external calls with named arguments narrower than the parameters inside a library (both branches, a bubbled custom-error revert in one branch with the other branch still succeeding), internal tuple calls with a state write in one branch, a nested conditional with a checked underflow, and a side-effecting condition. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/return-conditional-tuple-call",
+    "match_contract": "ReturnConditionalTupleCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/return-conditional-tuple-call/src/ReturnConditionalTupleCall.sol",
+    "contract": "ConditionalTupleTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ReturnConditionalTupleCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "conditionalTupleMatch",
+      "expr": "SolidCore.Solidity.Witness.ReturnConditionalTupleCall.conditionalTupleMatchOn SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
