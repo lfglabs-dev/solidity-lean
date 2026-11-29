@@ -16367,6 +16367,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "bytesn-constant-typed-use",
+   "description": "BYTESN CONSTANT KEEPS ITS TYPE AT ITS USES: constants are inlined at their uses and Expr.constantUse kept the declared type only for integer constants, so bytes4 constant K = 0xaabbccdd became an untyped number literal: K << k at another width, (K << k) == bytes8(0), bytes8(K) and bytes32 r = K << k gave wrong values and bytes4(K8 << k) did not lower. A bytesN constant whose initialiser is a number literal is now inlined as bytesN(literal). Covers shifts, a comparison after shifting out, implicit widening to bytes32, explicit widening, masks and equality, file-level and library constants, a constant-only expression and indexing (with an out-of-range Panic). Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/bytesn-constant-typed-use",
+    "match_contract": "BytesNConstantTypedUseForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/bytesn-constant-typed-use/src/BytesNConstantTypedUse.sol",
+    "contract": "BytesConstantTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.BytesNConstantTypedUse"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "bytesConstantMatch",
+      "expr": "SolidCore.Solidity.Witness.BytesNConstantTypedUse.bytesConstantMatchOn SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
