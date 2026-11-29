@@ -3456,8 +3456,14 @@ def storageVarDeclArgPositionHoistPieces? (internalFuel : Nat)
       match prefixStmts with
       | [] => none
       | _ :: _ => do
+          -- A path rooted at a storage-pointer local (`D storage e =
+          -- p.m[f()];`) re-points the new pointer from that local, as the
+          -- call-free form does; a state-rooted path binds as before.
           let aliasStmt ←
-            storageVarDeclCoreWithEnv? storageNames env binding residual
+            match storageAliasDeclFromRefPathCore?
+                storageRefEnv env storageNames binding residual with
+            | some stmt => some stmt
+            | none => storageVarDeclCoreWithEnv? storageNames env binding residual
           some (prefixStmts ++ [aliasStmt])
 
 /-- Lower one component of an all-storage-pointer tuple declaration as flat

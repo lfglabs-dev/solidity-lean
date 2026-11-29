@@ -16401,6 +16401,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "storage-pointer-call-key-path",
+   "description": "STORAGE POINTER FROM A POINTER-ROOTED PATH WITH AN INTERNAL-CALL KEY: Entry storage e = $.entries[_key()] (with $ a storage-pointer local) lowered wrongly and writes through e reverted with Panic(0): the declaration's call-hoisting fallback re-lowered the residual path only with the state-rooted helper, which rejects a local root, so a later generic arm bound e to nothing and assigned it a value. The fallback now re-lowers a residual path rooted at a pointer local as the call-free form does (storageAliasDeclFromRefPathCore?). Covers field writes and named-argument read-modify-writes through the pointer with a checked underflow, a nested mapping written through the pointer with an internal-call key, and an array element through a pointer local with an internal-call index and an out-of-range Panic. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/storage-pointer-call-key-path",
+    "match_contract": "StoragePointerCallKeyPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/storage-pointer-call-key-path/src/StoragePointerCallKeyPath.sol",
+    "contract": "PointerCallKeyTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StoragePointerCallKeyPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "pointerCallKeyMatch",
+      "expr": "SolidCore.Solidity.Witness.StoragePointerCallKeyPath.pointerCallKeyMatchOn SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
