@@ -5,7 +5,8 @@ open Lake DSL
 -- `lfg/solidcore-support` (adds `PersistentAccountState.codeBytes`,
 -- `State.accountCodeImage` and `MachineState.finishExternalCall`, none of which
 -- the package's own semantics read). Replace by a git pin once published.
-require evmyul from "../EVMYulLean-lfg"
+require evmyul from git
+  "https://github.com/lfglabs-dev/EVMYulLean.git" @ "7f67eca5ddf3b0e1385cc4c19f285ddb693e43f2"
 
 package «solidity-lean» where
   leanOptions := #[
