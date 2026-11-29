@@ -55,18 +55,53 @@ def assignStmt (target : Expr) (value : Expr) : Stmt :=
 def declU256 (name : Name) (value : Expr) : Stmt :=
   Stmt.varDecl [{ name := some name, ty := some u256, location := none }] (some value)
 
+def member (base : Expr) (name : Name) : Expr := Expr.member base name
+
+def callMember (base : Expr) (name : Name) (args : List Expr) : Expr :=
+  Expr.call (Expr.member base name) (args.map Arg.positional)
+
+def asAddress (name : Name) : Expr := conv (Ty.address false) (ident name)
+
+def lengthOf (name : Name) : Expr := member (ident name) "length"
+
+def bytesBinding (name : Name) : VarBinding :=
+  { name := some name, ty := some Ty.bytes, location := some DataLocation.memory }
+
+/-- `(bool ok, bytes memory ret) = call;` -/
+def declCallResult (ok ret : Name) (call : Expr) : Stmt :=
+  Stmt.varDecl
+    [ { name := some ok, ty := some Ty.bool, location := none }, bytesBinding ret ]
+    (some call)
+
+/-- `abi.decode(bytes.concat(ret, new bytes(32 * n)), (uint256, ...))`: the
+    first `n` words of the returndata, zero-padded, as Yul reads them after a
+    call whose output area (zeroed before the call) is `32 * n` bytes. -/
+def paddedWords (ret : Name) (n : Nat) : Expr :=
+  callMember (ident "abi") "decode"
+    [ callMember (Expr.typeName Ty.bytes) "concat"
+        [ident ret, Expr.newExpr Ty.bytes [Arg.positional (num (32 * n))]]
+    , Expr.tuple ((List.replicate n u256).map (fun ty => TupleItem.value (Expr.typeName ty))) ]
+
+def okName : Name := "__solidcore_yul_ok"
+def retName : Name := "__solidcore_yul_ret"
+def wordName (i : Nat) : Name := "__solidcore_yul_w" ++ toString i
+def payloadName : Name := "__solidcore_yul_payload"
+
 end AsmIdiomExpand
 
 open AsmIdiomExpand
 
-/-- The Yul word of a Solidity variable (`YulWordView`). -/
-def YulWordView.read (name : Name) : YulWordView -> Expr
-  | YulWordView.uint => conv u256 (ident name)
-  | YulWordView.int => conv u256 (conv (Ty.int 256) (ident name))
-  | YulWordView.bool => flag (ident name)
+/-- The Yul word of a Solidity value (`YulWordView`). -/
+def YulWordView.readExpr (value : Expr) : YulWordView -> Option Expr
+  | YulWordView.uint => some (conv u256 value)
+  | YulWordView.int => some (conv u256 (conv (Ty.int 256) value))
+  | YulWordView.bool => some (flag value)
   | YulWordView.address =>
-      conv u256 (conv (Ty.uint 160) (conv (Ty.address false) (ident name)))
-  | YulWordView.fixedBytes => conv u256 (conv (Ty.bytesN 32) (ident name))
+      some (conv u256 (conv (Ty.uint 160) (conv (Ty.address false) value)))
+  | YulWordView.fixedBytes => some (conv u256 (conv (Ty.bytesN 32) value))
+
+def YulWordView.read (name : Name) (view : YulWordView) : Option Expr :=
+  view.readExpr (ident name)
 
 /-- The Solidity value a Yul word is stored as (`YulTarget`). -/
 def YulTarget.write (word : Expr) : YulTarget -> Expr
@@ -108,7 +143,7 @@ def YulExpr.toSolidityFuel : Nat -> YulExpr -> Option Expr
   | 0, _ => none
   | _ + 1, YulExpr.lit word => some (num word)
   | _ + 1, YulExpr.var index => some (ident (yulLocalName index))
-  | _ + 1, YulExpr.ext name view => some (view.read name)
+  | _ + 1, YulExpr.ext name view => view.read name
   | fuel + 1, YulExpr.call builtin args => do
       let args ← args.mapM (YulExpr.toSolidityFuel fuel)
       builtin.apply args
@@ -133,7 +168,6 @@ def YulStmt.toSolidityFuel : Nat -> YulStmt -> Option Stmt
   | fuel + 1, YulStmt.block body => do
       let body ← body.mapM (YulStmt.toSolidityFuel fuel)
       some (Stmt.block body)
-
 def asmIdiomExpandFuel : Nat := 1024
 
 /-- Wrap arithmetic in `unchecked` unless the idiom already sits in an
@@ -147,6 +181,102 @@ def AsmIdiomExpand.wrapUnchecked (inUnchecked : Bool) (body : List Stmt) : Stmt 
 def AsmIdiom.expand? (inUnchecked : Bool) : AsmIdiom -> Option Stmt
   | AsmIdiom.storageSlotBind _ _ => none
   | AsmIdiom.storageSlotBindVar _ _ => none
+  | AsmIdiom.revertBytes _ => none
+  | AsmIdiom.memoryArrayRetype result store element => do
+      -- `bytes32` word to the element type: the inverse of how a set of that
+      -- type stores its values (`bytes32(uint256(uint160(a)))`, `bytes32(u)`,
+      -- `bytes32(b)`).
+      let convert : Expr -> Option Expr := fun word =>
+        match element with
+        | Ty.bytesN 32 => some word
+        | Ty.uint 256 => some (conv u256 word)
+        | Ty.address _ => some (conv (Ty.address false) (conv (Ty.uint 160) (conv u256 word)))
+        | Ty.bytesN n => if n < 32 && 0 < n then some (conv (Ty.bytesN n) word) else none
+        | _ => none
+      let i := ident (wordName 0)
+      let elementOf ← convert (Expr.index (ident store) i)
+      some (Stmt.block
+        [ assignStmt (ident result)
+            (Expr.newExpr (Ty.array element none) [Arg.positional (lengthOf store)])
+        , Stmt.forLoop (some (declU256 (wordName 0) (num 0)))
+            (some (bin BinaryOp.lt i (lengthOf store)))
+            (some (Expr.unary UnaryOp.preIncrement i))
+            (Stmt.block [assignStmt (Expr.index (ident result) i) elementOf]) ])
+  | AsmIdiom.panicRevert code =>
+      -- `Panic(uint256)` selector (0x4e487b71) followed by the code word.
+      some (Stmt.block
+        [ Stmt.varDecl [bytesBinding payloadName]
+            (some (callMember (ident "abi") "encodeWithSignature"
+              [Expr.literal (Literal.string "Panic(uint256)"), conv u256 (ident code)]))
+        , Stmt.asmIdiom (AsmIdiom.revertBytes payloadName) ])
+  | AsmIdiom.optionalReturnCall token selector args success bubble => do
+      let first ← args.head?
+      let ok := ident okName
+      let w := ident (wordName 0)
+      -- The memory word at 0 before the call: the selector in its first 4
+      -- bytes, then the first argument's word (an address) from byte 4.
+      let prior := bin BinaryOp.bitOr (conv u256 (conv (Ty.bytesN 32) (ident selector)))
+        (bin BinaryOp.shr (conv u256 (conv (Ty.uint 160) (asAddress first))) (num 32))
+      -- The bytes of that word the returndata did not overwrite.
+      let mask := Expr.ternary (isZero (lengthOf retName)) (Expr.unary UnaryOp.bitNot (num 0))
+        (bin BinaryOp.sub
+          (bin BinaryOp.shl (num 1)
+            (bin BinaryOp.mul (num 8) (bin BinaryOp.sub (num 32) (lengthOf retName))))
+          (num 1))
+      some (Stmt.block
+        [ declCallResult okName retName
+            (callMember (asAddress token) "call"
+              [callMember (ident "abi") "encodeWithSelector" ((selector :: args).map ident)])
+        , declU256 (wordName 0) (paddedWords retName 1)
+        , Stmt.ifElse (bin BinaryOp.lt (lengthOf retName) (num 32))
+            (Stmt.block [assignStmt w (bin BinaryOp.bitOr w (bin BinaryOp.bitAnd prior mask))])
+            none
+        , assignStmt (ident success) ok
+        , Stmt.ifElse
+            (Expr.unary UnaryOp.logicalNot (bin BinaryOp.boolAnd ok (bin BinaryOp.eq w (num 1))))
+            (Stmt.block
+              [ Stmt.ifElse (bin BinaryOp.boolAnd (Expr.unary UnaryOp.logicalNot ok) (ident bubble))
+                  (Stmt.block [Stmt.asmIdiom (AsmIdiom.revertBytes retName)]) none
+              , assignStmt (ident success)
+                  (bin BinaryOp.boolAnd
+                    (bin BinaryOp.boolAnd ok (isZero (lengthOf retName)))
+                    (bin BinaryOp.gt (member (member (asAddress token) "code") "length") (num 0))) ])
+            none ])
+  | AsmIdiom.staticcallUint8 token selector success value =>
+      let w := ident (wordName 0)
+      some (Stmt.block
+        [ declCallResult okName retName
+            (callMember (asAddress token) "staticcall"
+              [callMember (ident "abi") "encodeWithSelector" [ident selector]])
+        , declU256 (wordName 0) (paddedWords retName 1)
+        , assignStmt (ident success)
+            (bin BinaryOp.boolAnd
+              (bin BinaryOp.boolAnd (ident okName)
+                (bin BinaryOp.ge (lengthOf retName) (num 32)))
+              (bin BinaryOp.lt w (num 256)))
+        , assignStmt (ident value)
+            (Expr.ternary (ident success) (conv (Ty.uint 8) w) (conv (Ty.uint 8) (num 0))) ])
+  | AsmIdiom.typedDataHash digest domainSeparator structHash =>
+      some (assignStmt (ident digest)
+        (builtinCall "keccak256"
+          [callMember (ident "abi") "encodePacked"
+            [conv (Ty.uint 16) (num 0x1901), ident domainSeparator, ident structHash]]))
+  | AsmIdiom.staticcallBoolUint32 target data flag delay =>
+      some (Stmt.block
+        [ declCallResult okName retName
+            (callMember (asAddress target) "staticcall" [ident data])
+        , Stmt.ifElse (ident okName)
+            (Stmt.block
+              [ Stmt.varDecl
+                  [ { name := some (wordName 0), ty := some u256, location := none }
+                  , { name := some (wordName 1), ty := some u256, location := none } ]
+                  (some (paddedWords retName 2))
+              , assignStmt (ident flag) (bin BinaryOp.ne (ident (wordName 0)) (num 0))
+              , assignStmt (ident delay)
+                  (Expr.ternary (isZero (bin BinaryOp.shr (ident (wordName 1)) (num 32)))
+                    (conv (Ty.uint 32) (ident (wordName 1)))
+                    (conv (Ty.uint 32) (num 0))) ])
+            none ])
   | AsmIdiom.pureYul body => do
       let body ← body.mapM (YulStmt.toSolidityFuel asmIdiomExpandFuel)
       some (AsmIdiomExpand.wrapUnchecked inUnchecked body)

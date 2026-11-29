@@ -322,3 +322,106 @@ def test_slot_var_near_misses_keep_todays_rejection(tmp_path, name):
     with pytest.raises(IMPORTER.ImportError) as exc:
         IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
     assert str(exc.value) == expected
+
+
+# --- template idioms (OpenZeppelin blocks matched exactly) -------------------
+
+def lib_unit(body: str) -> str:
+    return f'''// SPDX-License-Identifier: MIT
+pragma solidity 0.8.35;
+interface IToken {{ function transfer(address, uint256) external returns (bool); }}
+contract Probe {{
+{body}
+}}
+'''
+
+
+PANIC = ('function panic(uint256 code) internal pure {{ assembly ("memory-safe") {{ '
+         'mstore(0x00, {sel}) mstore(0x20, code) revert(0x1c, {len}) }} }}\n'
+         'function run(uint256 c) external pure {{ panic(c); }}')
+SAFE = ('function _safe(IToken token, address to, uint256 value, bool bubble) private returns (bool success) {{\n'
+        '  bytes4 selector = IToken.transfer.selector;\n'
+        '  assembly ("memory-safe") {{\n'
+        '    let fmp := mload(0x40) mstore(0x00, selector) mstore(0x04, and(to, shr(96, not(0)))) mstore(0x24, value)\n'
+        '    success := call({gas}, token, 0, 0x00, 0x44, 0x00, 0x20)\n'
+        '    if iszero(and(success, eq(mload(0x00), 1))) {{\n'
+        '      if and(iszero(success), bubble) {{ returndatacopy(fmp, 0x00, returndatasize()) revert(fmp, returndatasize()) }}\n'
+        '      success := and(success, and(iszero(returndatasize()), gt(extcodesize(token), 0)))\n'
+        '    }}\n'
+        '    mstore(0x40, fmp) {extra}\n'
+        '  }}\n'
+        '}}\n'
+        'function run(IToken t, address to) external returns (bool) {{ return _safe(t, to, 1, true); }}')
+CANCALL = ('function q(address a, bytes memory data) internal view returns (bool immediate, uint32 delay) {{\n'
+           '  assembly ("memory-safe") {{ mstore(0x00, 0x00) mstore(0x20, 0x00)\n'
+           '    if staticcall(gas(), a, add(data, 0x20), mload(data), 0x00, {out}) {{\n'
+           '      immediate := mload(0x00) delay := mload(0x20) delay := mul(delay, iszero(shr(32, delay))) }} }}\n'
+           '}}\n'
+           'function run(address a) external view returns (bool, uint32) {{ return q(a, hex"01"); }}')
+VALUES = ('function vals(bytes32[] memory store) internal pure returns (address[] memory) {{\n'
+          '  address[] memory result;\n'
+          '  assembly ("memory-safe") {{ result := store }}\n'
+          '  {tail}\n'
+          '}}\n'
+          'function run(bytes32[] memory s) external pure returns (address[] memory) {{ return vals(s); }}')
+
+DECIMALS = ('function dec(IToken token) internal view returns (bool success, uint8 decimals) {{\n'
+            '  bytes4 selector = 0x313ce567;\n'
+            '  assembly ("memory-safe") {{ mstore(0x00, selector)\n'
+            '    success := staticcall(gas(), token, 0x00, 4, 0x00, 0x20)\n'
+            '    success := and(and(success, gt(returndatasize(), {min})), lt(mload(0x00), 0x100))\n'
+            '    decimals := mul(success, mload(0x00)) }}\n'
+            '}}\n'
+            'function run(IToken t) external view returns (bool, uint8) {{ return dec(t); }}')
+TYPED = ('function th(bytes32 d, bytes32 s) internal pure returns (bytes32 digest) {{\n'
+         '  assembly ("memory-safe") {{ let ptr := mload(0x40) mstore(ptr, {prefix})\n'
+         '    mstore(add(ptr, 0x02), d) mstore(add(ptr, 0x22), s) digest := keccak256(ptr, 0x42) }}\n'
+         '}}\n'
+         'function run(bytes32 d, bytes32 s) external pure returns (bytes32) {{ return th(d, s); }}')
+
+TEMPLATE_ACCEPTED = {
+    'decimals': (DECIMALS.format(min='0x1f'), 'staticcallUint8'),
+    'typed-data-hash': (TYPED.format(prefix='hex"19_01"'), 'typedDataHash'),
+    'panic': (PANIC.format(sel='0x4e487b71', len='0x24'), 'panicRevert'),
+    'optional-return': (SAFE.format(gas='gas()', extra=''), 'optionalReturnCall'),
+    'staticcall-two-words': (CANCALL.format(out='0x40'), 'staticcallBoolUint32'),
+    'values': (VALUES.format(tail='return result;'), 'memoryArrayRetype'),
+}
+
+TEMPLATE_NEAR_MISSES = {
+    'decimals-other-bound': DECIMALS.format(min='0x1e'),
+    'typed-data-other-prefix': TYPED.format(prefix='hex"19_00"'),
+    'panic-other-selector': PANIC.format(sel='0x08c379a0', len='0x24'),
+    'panic-short-revert': PANIC.format(sel='0x4e487b71', len='0x20'),
+    'optional-return-fixed-gas': SAFE.format(gas='5000', extra=''),
+    'optional-return-extra-store': SAFE.format(gas='gas()', extra='mstore(0x60, 0)'),
+    'staticcall-one-word-output': CANCALL.format(out='0x20'),
+    'values-used-after': VALUES.format(tail='store[0] = bytes32(0); return result;'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(TEMPLATE_ACCEPTED))
+def test_template_idioms_accept(tmp_path, name):
+    body, idiom = TEMPLATE_ACCEPTED[name]
+    path = tmp_path / f'{name}.sol'
+    path.write_text(lib_unit(body))
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    lean = IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert lean.count(f'Stmt.asmIdiom (AsmIdiom.{idiom}') == 1
+    assert IMPORTER.frontend_coverage(ast)['excluded'] == {}
+
+
+@pytest.mark.parametrize('name', sorted(TEMPLATE_NEAR_MISSES))
+def test_template_near_misses_keep_todays_rejection(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(lib_unit(TEMPLATE_NEAR_MISSES[name]))
+    expected = raw_exclusion_message(path)
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    with pytest.raises(IMPORTER.ImportError) as exc:
+        IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert str(exc.value) == expected
+    from contest import reject_gate as gate
+    from contest import exclusion_register as reg
+    src = gate.SourceAst(source=str(path), ast=ast)
+    assert gate.detect_inline_assembly(reg.entry_by_id('X-ASM'), src)
+

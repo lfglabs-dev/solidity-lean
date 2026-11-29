@@ -175,3 +175,8 @@ import SolidCore.Witness.ConditionalExternalCall
 import SolidCore.Witness.StructMemberOfCallResult
 import SolidCore.Witness.AsmPureYulMath
 import SolidCore.Witness.Erc7201SlotVariable
+import SolidCore.Witness.AsmPanicMulDiv
+import SolidCore.Witness.SafeErc20Calls
+import SolidCore.Witness.AuthorityUtilsCalls
+import SolidCore.Witness.EnumerableSetValues
+import SolidCore.Witness.DecimalsTypedHash

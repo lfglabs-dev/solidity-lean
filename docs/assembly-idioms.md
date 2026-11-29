@@ -233,6 +233,105 @@ inside `unchecked` and a `let` without a value. Forge pins the exact
 returndata of 60 steps; the witness compares the same bytes and pins the
 `unchecked` wrapping of the expansion.
 
+### Template idioms: fixed OpenZeppelin blocks
+
+The remaining entries match one fixed OpenZeppelin block each. A block is
+compared with a closed template on a **canonical rendering** of its Yul AST
+(`_canonical_yul`): statements joined by `;`, `{…}` for blocks, number
+literals in decimal, string literals as `hex:<hexValue>`, Yul locals as
+`%0, %1, …` by declaration order, and external references as roles `@0, @1,
+…` in order of first occurrence (one role per Solidity declaration, no
+`.slot`/`.offset`). The rendering must equal the template exactly, and each
+role must be a function-local declaration whose type satisfies the role's
+rule (`ROLE_RULES`). Spelling, comments and layout never matter; any other
+statement, argument, constant or builtin is a non-match.
+
+| Idiom | OpenZeppelin source | Roles | Meaning (expansion) |
+| --- | --- | --- | --- |
+| `panicRevert code` | `Panic.panic` | `code: uint256` | `revert` with `abi.encodeWithSignature("Panic(uint256)", code)` (through `revertBytes`) |
+| `optionalReturnCall token selector args success bubble` | SafeERC20 v5.7 `_safeTransfer`, `_safeApprove` (`address, uint256`), `_safeTransferFrom` (`address, address, uint256`) | `selector: bytes4`, args, `success: bool`, `token` address or contract, `bubble: bool` | see below |
+| `staticcallBoolUint32 target data flag delay` | `AuthorityUtils.canCallWithDelay` | `target` address, `data: bytes memory`, `flag: bool`, `delay: uint32` | see below |
+| `staticcallUint8 token selector success value` | SafeERC20 v5.7 `tryGetDecimals` | `selector: bytes4`, `success: bool`, `token` address or contract, `value: uint8` | `(ok, ret) = address(token).staticcall(abi.encodeWithSelector(selector))`; `success = ok && ret.length >= 32 && w0 < 256`; `value = success ? uint8(w0) : 0` |
+| `typedDataHash digest domainSeparator structHash` | `MessageHashUtils.toTypedDataHash` | three `bytes32` | `digest = keccak256(abi.encodePacked(uint16(0x1901), domainSeparator, structHash))` |
+| `memoryArrayRetype result store T` | `EnumerableSet.values` (`AddressSet`, `UintSet`, `Bytes32Set`, `Bytes4Set`) | `result: T[] memory`, `store: bytes32[] memory`; the block must be followed by `return result;` as the last statement | `result = new T[](store.length)` filled with each `bytes32` converted back to `T` |
+
+`optionalReturnCall`. The block writes the selector and arguments to scratch
+memory, calls `token` with all gas, value 0 and a 32-byte output area, and
+reads the word at memory 0. The expansion:
+
+```solidity
+(bool ok, bytes memory ret) = address(token).call(abi.encodeWithSelector(selector, args...));
+uint256 w = abi.decode(bytes.concat(ret, new bytes(32)), (uint256));
+if (ret.length < 32) w |= prior & mask;   // bytes the returndata did not overwrite
+success = ok;
+if (!(ok && w == 1)) {
+    if (!ok && bubble) revertBytes(ret);  // revert(fmp, returndatasize()) of the copy
+    success = ok && ret.length == 0 && address(token).code.length > 0;
+}
+```
+
+where `prior` is the word the calldata left at memory 0 (the selector in its
+first 4 bytes, then the first argument's word from byte 4, so its bytes 16 to
+31 are the first 16 bytes of that address) and `mask` keeps the last
+`32 - ret.length` bytes. So a token returning 31 zero bytes "returns true"
+exactly when byte 15 of the first argument is `0x01`, as on the EVM. The
+`mstore(0x40, fmp)` / `mstore(0x60, 0)` restorations only undo scratch writes
+and have no Solidity-visible effect. Solidity's low-level `call` issues the
+same request as the block's `call` (same target, calldata, value and gas
+forwarding).
+
+`staticcallBoolUint32`. The expansion:
+
+```solidity
+(bool ok, bytes memory ret) = address(target).staticcall(data);
+if (ok) {
+    (uint256 w0, uint256 w1) = abi.decode(bytes.concat(ret, new bytes(64)), (uint256, uint256));
+    flag = w0 != 0;
+    delay = (w1 >> 32) == 0 ? uint32(w1) : 0;
+}
+```
+
+The block zeroes the 64-byte output area first, so short returndata reads as
+zero-padded, and longer returndata is truncated to 64 bytes; `abi.decode` of
+the padded bytes gives the same two words. The block assigns the raw word to
+the `bool` `flag`. SolidCore has no dirty values, so the expansion stores
+`w0 != 0`; this equals solc's behaviour because solc cleans a `bool` (to
+`iszero(iszero(x))`) at every use (conditions, `!`, ABI encoding, storage),
+which the lane checks with an authority returning the word 2.
+
+`revertBytes payload` is the one new leaf: it is produced only by expansions,
+types `payload` as a `bytes memory` local and lowers to the core statement
+`revertBytes`, which reverts with exactly those bytes (`RevertData.raw`).
+
+Evidence (each a paired Forge lane with its witness):
+
+* `asm-panic-muldiv` / `SolidCore.Witness.AsmPanicMulDiv`: `Panic.panic`
+  directly and through verbatim v5.7.0 `Math.mulDiv` (division by zero,
+  overflow, both roundings, the 512-bit path).
+* `openzeppelin-safe-erc20-calls` / `SolidCore.Witness.SafeErc20Calls`:
+  verbatim v5.7.0 `safeTransfer`, `trySafeTransfer`, `safeTransferFrom`,
+  `trySafeTransferFrom` and `forceApprove` against tokens returning true,
+  nothing, false, revert data, 31 zero bytes (two recipients), two words, 2,
+  an empty revert and one byte, and an account without code, under
+  fail-closed scripted responders.
+* `openzeppelin-authority-utils` / `SolidCore.Witness.AuthorityUtilsCalls`:
+  verbatim v5.7.0 `canCallWithDelay` against authorities answering two words,
+  the dirty word 2, delays of 2^32 and 2^32 - 1, one word, nothing, three
+  words, a revert, and an account without code.
+* `openzeppelin-decimals-typed-hash` / `SolidCore.Witness.DecimalsTypedHash`:
+  verbatim v5.7.0 `tryGetDecimals` against tokens answering 18, 255, 256,
+  nothing, 31 bytes, a revert, two words and 0, and an account without code;
+  `toTypedDataHash` on four inputs.
+* `openzeppelin-enumerable-set-values` /
+  `SolidCore.Witness.EnumerableSetValues`: verbatim v5.7.0 `EnumerableSet`
+  address, `uint256` and `bytes32` sets through adds, removals and `values`.
+
+Near misses are in `tests/test_assembly_idioms.py`: another selector or
+revert length for `Panic`, a fixed gas amount or an extra store in the
+SafeERC20 block, a 32-byte output area for the staticcall, another length
+bound for `tryGetDecimals`, another prefix for the typed-data hash, and a
+`values` block whose arrays are used afterwards.
+
 ### `storageSlotBindVar`: the slot in a variable
 
 OpenZeppelin Contracts from v5.3 read the `Initializable` namespace slot from
@@ -252,7 +351,7 @@ the **last** statement of the body. It is a leaf:
 | Evaluation | evaluate `v` to a word, then re-point `r` exactly like `storageAliasAssignSlot` |
 
 The interpreter arm evaluates one expression and does not recurse into
-`Stmt.eval`; `FuelMonotonicity` and `AdoptionLaws` close
+`Stmt.eval`, like `revertBytes`; `FuelMonotonicity` and `AdoptionLaws` close
 unchanged. Evidence: `erc7201-slot-variable` /
 `SolidCore.Witness.Erc7201SlotVariable` with verbatim v5.7.0 `Initializable`
 and `StorageSlot` and a made-up getter binding a packed struct with a mapping
@@ -298,3 +397,7 @@ near miss "parameter slot" is now an accepted form of this entry.
   the same, but no corpus pins it yet.
 * `StorageSlot`'s `string storage`/`bytes storage` overloads
   (`r.slot := store.slot`), which alias another storage variable's slot.
+* Assembly that reads `returndatasize()` or copies returndata outside the
+  block that made the call (`LowLevelCall.returnDataSize`/`returnData`/
+  `bubbleRevert`): the meaning depends on the last call made anywhere, which
+  SolidCore's per-call requests do not keep.

@@ -8840,6 +8840,9 @@ inductive Stmt where
   | revertError : Option String -> Stmt
   | revertErrorExpr : Expr -> Stmt
   | revert : String -> List Expr -> Stmt
+  /-- Revert with exactly these bytes as returndata (Yul `revert(p, n)` of a
+      `bytes` value; `docs/assembly-idioms.md`, `revertBytes`). -/
+  | revertBytes : Expr -> Stmt
   | emitEvent : String -> List Expr -> Stmt
   | selfdestruct : Expr -> Stmt
   | checked : Stmt -> Stmt
@@ -9331,6 +9334,9 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
       -- `revert(bytesExpr)`-shaped reason: value-use (the previously
       -- unpatched sibling of the `requireErrorExpr` reason).
       Stmt.revertErrorExpr
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse expr)
+  | Stmt.revertBytes expr =>
+      Stmt.revertBytes
         (Expr.normalizeStorageValueUses StoragePosition.valueUse expr)
   | Stmt.revert name args =>
       -- Custom-error revert args are ABI-encoded: value-use (#8).
@@ -10921,6 +10927,21 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
                   pure (Result.reverted runtime' payload)
               | none =>
                   pure (Result.reverted runtime' RevertData.typeMismatch)
+          | Except.error err => pure (Result.reverted runtime err)
+      | Stmt.revertBytes bytesExpr => do
+          match ← (Expr.eval
+              context runtime bytesExpr).caught with
+          | Except.ok (value, runtime') =>
+              match runtime'.materializeForValueUseList context [value] with
+              | Except.ok [value] =>
+                  match value.asBytes? with
+                  | some bytes =>
+                      pure (Result.reverted runtime' (RevertData.raw bytes))
+                  | none =>
+                      pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.ok _ =>
+                  pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.error err => pure (Result.reverted runtime' err)
           | Except.error err => pure (Result.reverted runtime err)
       | Stmt.revert name exprs => do
           match ← (Expr.evalList

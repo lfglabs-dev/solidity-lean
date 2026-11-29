@@ -360,6 +360,44 @@ inductive AsmIdiom where
       (OpenZeppelin >= 5.3 `Initializable`, `StorageSlot.getXSlot`). Meaning:
       re-point `r` to the `T` at the slot `v` holds when the block runs. -/
   | storageSlotBindVar : Name -> Name -> AsmIdiom
+  /-- Revert with the bytes held by the `bytes memory` local (Yul
+      `revert(p, n)` of exactly those bytes). Produced by the expansion of
+      other idioms; lowered to the core statement `revertBytes`. -/
+  | revertBytes : Name -> AsmIdiom
+  /-- OpenZeppelin `Panic.panic(code)` (`mstore(0, 0x4e487b71) mstore(0x20,
+      code) revert(0x1c, 0x24)`, `code` a `uint256` local). Meaning: revert
+      with `Panic(code)`. -/
+  | panicRevert : Name -> AsmIdiom
+  /-- OpenZeppelin v5.7 SafeERC20 `_safeTransfer`/`_safeApprove`/
+      `_safeTransferFrom` (`token selector args success bubble`): call `token`
+      with `selector` and the arguments; `success` holds iff the call
+      succeeded and either its first returned word, read over the scratch
+      word the calldata left in memory, is 1, or nothing was returned and
+      `token` has code; a failed call with `bubble` set reverts with the
+      callee's returndata. -/
+  | optionalReturnCall : Name -> Name -> List Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `AuthorityUtils.canCallWithDelay`
+      (`target data flag delay`): staticcall `target` with the `bytes memory`
+      calldata `data`; on success `flag` is the first returned word
+      (returndata zero-padded to 64 bytes) as a bool (any non-zero word is
+      true) and `delay` the second word if it fits in 32 bits, else 0; on
+      failure both keep their values. -/
+  | staticcallBoolUint32 : Name -> Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `EnumerableSet.values` (`assembly { result := store }`,
+      `store` a `bytes32[] memory` local, `result` a memory array of the
+      element type given, the block followed by `return result;`). Meaning:
+      `result` holds `store`'s elements converted to that type. -/
+  | memoryArrayRetype : Name -> Name -> Ty -> AsmIdiom
+  /-- OpenZeppelin v5.7 `SafeERC20.tryGetDecimals`
+      (`token selector success value`): staticcall `token` with the 4-byte
+      `selector`; `success` iff the call succeeded, returned at least 32
+      bytes and the first word is below 256; `value` is that word if so,
+      else 0. -/
+  | staticcallUint8 : Name -> Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `MessageHashUtils.toTypedDataHash`
+      (`digest domainSeparator structHash`): `digest` is the keccak256 of
+      `0x1901 ‖ domainSeparator ‖ structHash`. -/
+  | typedDataHash : Name -> Name -> Name -> AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where

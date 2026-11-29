@@ -50,7 +50,7 @@ ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescripti
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
-    ('AssemblyIdiom', 'idiom'): {'pureYul', 'storageSlotBind', 'storageSlotBindVar'},
+    ('AssemblyIdiom', 'idiom'): {'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'typedDataHash'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -817,6 +817,7 @@ def match_pure_yul(node: dict[str, Any], function: dict[str, Any] | None,
     return {"idiom": "pureYul", "lean": f"AsmIdiom.pureYul {lean_list(body)}"}
 
 
+
 def match_storage_slot_bind_var(node: dict[str, Any], function: dict[str, Any] | None,
                                 declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
     """ERC-7201 getter with the slot in a variable (OpenZeppelin >= 5.3
@@ -896,12 +897,318 @@ def match_storage_slot_bind_var(node: dict[str, Any], function: dict[str, Any] |
                     f"{lean_string(declaration['name'])}"}
 
 
+# --- template idioms ----------------------------------------------------------
+#
+# Fixed OpenZeppelin blocks are matched against a CANONICAL rendering of their
+# Yul AST: statements joined by `;`, `{...}` for blocks, number literals in
+# decimal, string literals as `hex:<hexValue>`, Yul locals as `%0, %1, ...`
+# (declaration order) and external references as roles `@0, @1, ...` (order
+# of first occurrence, one role per Solidity declaration). The template must
+# equal the rendering exactly; each role must then satisfy its type rule.
+# Matching is on structure, never on source text or identifier spelling.
+
+
+def _canonical_yul(node: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
+    roles: list[int] = []
+    role_decls: list[dict[str, Any]] = []
+    locals_: list[dict[str, int]] = []
+    counter = [0]
+
+    def ident(e: dict[str, Any]) -> str:
+        name = e.get("name")
+        ref = _asm_reference_at(node, e)
+        if ref is None:
+            for scope in reversed(locals_):
+                if name in scope:
+                    return f"%{scope[name]}"
+            raise _NoMatch
+        if ref.get("isSlot") or ref.get("isOffset") or ref.get("suffix") is not None:
+            raise _NoMatch
+        decl = ref.get("declaration")
+        if decl not in roles:
+            roles.append(decl)
+        return f"@{roles.index(decl)}"
+
+    def expr(e: Any) -> str:
+        if not isinstance(e, dict):
+            raise _NoMatch
+        kind = e.get("nodeType")
+        if kind == "YulLiteral":
+            if e.get("kind") == "number":
+                value = _plain_number_literal_value(e.get("value"))
+                if value is None:
+                    raise _NoMatch
+                return str(value)
+            if e.get("kind") == "string" and isinstance(e.get("hexValue"), str):
+                return "hex:" + e["hexValue"]
+            raise _NoMatch
+        if kind == "YulIdentifier":
+            return ident(e)
+        if kind == "YulFunctionCall":
+            name = (e.get("functionName") or {}).get("name")
+            if not isinstance(name, str):
+                raise _NoMatch
+            return name + "(" + ",".join(expr(a) for a in e.get("arguments") or []) + ")"
+        raise _NoMatch
+
+    def block(statements: Any) -> str:
+        if not isinstance(statements, list):
+            raise _NoMatch
+        locals_.append({})
+        try:
+            return ";".join(stmt(s) for s in statements)
+        finally:
+            locals_.pop()
+
+    def stmt(s: Any) -> str:
+        if not isinstance(s, dict):
+            raise _NoMatch
+        kind = s.get("nodeType")
+        if kind == "YulVariableDeclaration":
+            names = []
+            for var in s.get("variables") or []:
+                locals_[-1][var.get("name")] = counter[0]
+                names.append(f"%{counter[0]}")
+                counter[0] += 1
+            value = s.get("value")
+            return "let " + ",".join(names) + ("" if value is None else " := " + expr(value))
+        if kind == "YulAssignment":
+            targets = ",".join(ident(t) for t in s.get("variableNames") or [])
+            return targets + " := " + expr(s.get("value"))
+        if kind == "YulExpressionStatement":
+            return expr(s.get("expression"))
+        if kind == "YulIf":
+            return "if " + expr(s.get("condition")) + " {" + block((s.get("body") or {}).get("statements")) + "}"
+        if kind == "YulBlock":
+            return "{" + block(s.get("statements")) + "}"
+        raise _NoMatch
+
+    ast = node.get("AST") or {}
+    if ast.get("nodeType") != "YulBlock":
+        return None
+    try:
+        text = block(ast.get("statements"))
+    except _NoMatch:
+        return None
+    for decl in roles:
+        role_decls.append(decl)
+    return text, role_decls
+
+
+def _role_type(declaration: dict[str, Any]) -> str:
+    return (declaration.get("typeDescriptions") or {}).get("typeIdentifier") or ""
+
+
+def _is_address_like(declaration: dict[str, Any]) -> bool:
+    t = _role_type(declaration)
+    return t in ("t_address", "t_address_payable") or t.startswith("t_contract$")
+
+
+ROLE_RULES: dict[str, Any] = {
+    "address": _is_address_like,
+    "uint256": lambda d: _role_type(d) == "t_uint256",
+    "uint32": lambda d: _role_type(d) == "t_uint32",
+    "uint8": lambda d: _role_type(d) == "t_uint8",
+    "bool": lambda d: _role_type(d) == "t_bool",
+    "bytes4": lambda d: _role_type(d) == "t_bytes4",
+    "bytes32": lambda d: _role_type(d) == "t_bytes32",
+    "bytesMemory": lambda d: _role_type(d) == "t_bytes_memory_ptr",
+    "bytes32ArrayMemory": lambda d: _role_type(d) == "t_array$_t_bytes32_$dyn_memory_ptr",
+    "addressOrWordArrayMemory": lambda d: _retype_element(_role_type(d)) is not None,
+}
+
+
+def _match_template(node: dict[str, Any], function: dict[str, Any] | None,
+                    declarations: dict[int, dict[str, Any]], template: str,
+                    roles: Sequence[str]) -> list[dict[str, Any]] | None:
+    """The role declarations of a block whose canonical rendering is
+    `template`, each a function-local declaration satisfying its rule."""
+    if function is None or not _asm_annotations_ok(node):
+        return None
+    rendered = _canonical_yul(node)
+    if rendered is None or rendered[0] != template or len(rendered[1]) != len(roles):
+        return None
+    found = []
+    for decl_id, rule in zip(rendered[1], roles):
+        decl = declarations.get(decl_id)
+        if not _function_local(decl, function) or not ROLE_RULES[rule](decl):
+            return None
+        found.append(decl)
+    if len({d["id"] for d in found}) != len(found):
+        return None
+    return found
+
+
+PANIC_TEMPLATE = "mstore(0,1313373041);mstore(32,@0);revert(28,36)"
+
+
+def match_panic_revert(node, function, declarations):
+    """OpenZeppelin `Panic.panic(uint256 code)`:
+    `mstore(0x00, 0x4e487b71) mstore(0x20, code) revert(0x1c, 0x24)` with
+    `code` a `uint256` local. Meaning: revert with `Panic(code)`."""
+    found = _match_template(node, function, declarations, PANIC_TEMPLATE, ["uint256"])
+    if found is None:
+        return None
+    return {"idiom": "panicRevert", "lean": f"AsmIdiom.panicRevert {lean_string(found[0]['name'])}"}
+
+
+def _optional_return_template(arg_kinds: Sequence[str]) -> str:
+    """SafeERC20 v5.7 `_safeTransfer`/`_safeTransferFrom`/`_safeApprove` body
+    for selector arguments of the given kinds (`address` masked, `uint256`
+    plain); role order: selector, args..., success, token, bubble."""
+    stores = []
+    for i, kind in enumerate(arg_kinds):
+        arg = f"@{i + 1}"
+        stores.append(f"mstore({4 + 32 * i},{'and(' + arg + ',shr(96,not(0)))' if kind == 'address' else arg})")
+    n = len(arg_kinds)
+    success, token, bubble = f"@{n + 1}", f"@{n + 2}", f"@{n + 3}"
+    size = 4 + 32 * n
+    tail = ";mstore(96,0)" if n == 3 else ""
+    return ("let %0 := mload(64);mstore(0,@0);" + ";".join(stores) +
+            f";{success} := call(gas(),{token},0,0,{size},0,32)"
+            f";if iszero(and({success},eq(mload(0),1))) {{"
+            f"if and(iszero({success}),{bubble}) {{returndatacopy(%0,0,returndatasize());revert(%0,returndatasize())}}"
+            f";{success} := and({success},and(iszero(returndatasize()),gt(extcodesize({token}),0)))}}"
+            f";mstore(64,%0){tail}")
+
+
+OPTIONAL_RETURN_SHAPES = (["address", "uint256"], ["address", "address", "uint256"])
+
+
+def match_optional_return_call(node, function, declarations):
+    """OpenZeppelin v5.7 SafeERC20 `_safeTransfer` / `_safeApprove`
+    (`selector, address, uint256`) and `_safeTransferFrom`
+    (`selector, address, address, uint256`): call `token` with the selector
+    and arguments, success iff the call succeeded and either the first
+    returned word (over the scratch word the calldata left in memory) is 1,
+    or nothing was returned and `token` has code; on a failed call with
+    `bubble` set, revert with the callee's returndata."""
+    for kinds in OPTIONAL_RETURN_SHAPES:
+        roles = ["bytes4"] + list(kinds) + ["bool", "address", "bool"]
+        found = _match_template(node, function, declarations,
+                                _optional_return_template(kinds), roles)
+        if found is None:
+            continue
+        names = [lean_string(d["name"]) for d in found]
+        selector, args, (success, token, bubble) = names[0], names[1:-3], names[-3:]
+        return {"idiom": "optionalReturnCall",
+                "lean": f"AsmIdiom.optionalReturnCall {token} {selector} {lean_list(args)} {success} {bubble}"}
+    return None
+
+
+STATICCALL_BOOL_UINT32_TEMPLATE = (
+    "mstore(0,0);mstore(32,0);if staticcall(gas(),@0,add(@1,32),mload(@1),0,64) "
+    "{@2 := mload(0);@3 := mload(32);@3 := mul(@3,iszero(shr(32,@3)))}")
+
+
+def match_staticcall_bool_uint32(node, function, declarations):
+    """OpenZeppelin `AuthorityUtils.canCallWithDelay`: staticcall `target`
+    with the `bytes memory` calldata; on success `flag` is the first returned
+    word (zero-padded to 64 bytes) as a bool and `delay` the second if it
+    fits in 32 bits, else 0; on failure both keep their values."""
+    found = _match_template(node, function, declarations, STATICCALL_BOOL_UINT32_TEMPLATE,
+                            ["address", "bytesMemory", "bool", "uint32"])
+    if found is None:
+        return None
+    t, d, f, de = (lean_string(x["name"]) for x in found)
+    return {"idiom": "staticcallBoolUint32", "lean": f"AsmIdiom.staticcallBoolUint32 {t} {d} {f} {de}"}
+
+
+_RETYPE_ELEMENTS = {"t_address": "(Ty.address false)", "t_uint256": "(Ty.uint 256)",
+                    "t_bytes32": "(Ty.bytesN 32)"}
+
+
+def _retype_element(type_id: str) -> str | None:
+    m = re.fullmatch(r"t_array\$_(t_[a-z0-9]+)_\$dyn_memory_ptr", type_id)
+    if m is None:
+        return None
+    elem = m.group(1)
+    if elem in _RETYPE_ELEMENTS:
+        return _RETYPE_ELEMENTS[elem]
+    n = re.fullmatch(r"t_bytes(\d+)", elem)
+    if n and 1 <= int(n.group(1)) <= 32:
+        return f"(Ty.bytesN {int(n.group(1))})"
+    return None
+
+
+def match_memory_array_retype(node, function, declarations):
+    """OpenZeppelin `EnumerableSet.values` for `AddressSet`/`UintSet`/
+    `Bytes4Set`/`Bytes32Set`: `assembly { result := store }` with `store` a
+    `bytes32[] memory` local and `result` an `address[]`/`uint256[]`/
+    `bytesN[]` memory local, the block followed by `return result;` as the
+    function's last statement (so neither array is used after the alias is
+    made). Meaning: `result` holds `store`'s elements converted to its
+    element type (values a set stored from that type convert back exactly)."""
+    found = _match_template(node, function, declarations, "@0 := @1",
+                            ["addressOrWordArrayMemory", "bytes32ArrayMemory"])
+    if found is None:
+        return None
+    result, store = found
+    element = _retype_element(_role_type(result))
+    if element is None:
+        return None
+    statements = (function.get("body") or {}).get("statements") or []
+    if len(statements) < 2 or statements[-2] is not node:
+        return None
+    last = statements[-1]
+    returned = last.get("expression") if isinstance(last, dict) else None
+    if not (isinstance(last, dict) and last.get("nodeType") == "Return"
+            and isinstance(returned, dict) and returned.get("nodeType") == "Identifier"
+            and returned.get("referencedDeclaration") == result.get("id")):
+        return None
+    return {"idiom": "memoryArrayRetype",
+            "lean": f"AsmIdiom.memoryArrayRetype {lean_string(result['name'])} "
+                    f"{lean_string(store['name'])} {element}"}
+
+
+STATICCALL_UINT8_TEMPLATE = (
+    "mstore(0,@0);@1 := staticcall(gas(),@2,0,4,0,32);"
+    "@1 := and(and(@1,gt(returndatasize(),31)),lt(mload(0),256));@3 := mul(@1,mload(0))")
+
+
+def match_staticcall_uint8(node, function, declarations):
+    """OpenZeppelin v5.7 `SafeERC20.tryGetDecimals`: staticcall `token` with
+    the 4-byte `selector`; `success` iff the call succeeded, returned at least
+    32 bytes and the first word is below 256; `value` is that word if so,
+    else 0."""
+    found = _match_template(node, function, declarations, STATICCALL_UINT8_TEMPLATE,
+                            ["bytes4", "bool", "address", "uint8"])
+    if found is None:
+        return None
+    sel, success, token, value = (lean_string(x["name"]) for x in found)
+    return {"idiom": "staticcallUint8",
+            "lean": f"AsmIdiom.staticcallUint8 {token} {sel} {success} {value}"}
+
+
+TYPED_DATA_HASH_TEMPLATE = (
+    "let %0 := mload(64);mstore(%0,hex:1901);mstore(add(%0,2),@0);"
+    "mstore(add(%0,34),@1);@2 := keccak256(%0,66)")
+
+
+def match_typed_data_hash(node, function, declarations):
+    """OpenZeppelin `MessageHashUtils.toTypedDataHash`: `digest` is the
+    keccak256 of `0x1901 ‖ domainSeparator ‖ structHash` (EIP-712)."""
+    found = _match_template(node, function, declarations, TYPED_DATA_HASH_TEMPLATE,
+                            ["bytes32", "bytes32", "bytes32"])
+    if found is None:
+        return None
+    domain, struct_hash, digest = (lean_string(x["name"]) for x in found)
+    return {"idiom": "typedDataHash",
+            "lean": f"AsmIdiom.typedDataHash {digest} {domain} {struct_hash}"}
+
+
 # The closed idiom registry: name -> structural matcher. A matcher returns the
 # `AssemblyIdiom` payload (its `idiom` field equal to the registry key) or None.
 ASSEMBLY_IDIOMS: dict[str, Any] = {
     "storageSlotBind": match_storage_slot_bind,
     "pureYul": match_pure_yul,
     "storageSlotBindVar": match_storage_slot_bind_var,
+    "panicRevert": match_panic_revert,
+    "optionalReturnCall": match_optional_return_call,
+    "staticcallBoolUint32": match_staticcall_bool_uint32,
+    "memoryArrayRetype": match_memory_array_retype,
+    "staticcallUint8": match_staticcall_uint8,
+    "typedDataHash": match_typed_data_hash,
 }
 
 

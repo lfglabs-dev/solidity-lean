@@ -11037,23 +11037,11 @@ def checkAsmIdiom (env : CheckEnv) :
       require (slotIsWord && !env.isLocalStorageRef slotVar)
         (TypeError.unsupported
           "assembly idiom: slot value is not a bytes32/uint256 local")
-  | Solidity.AsmIdiom.transientStore slot value => do
-      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
-          env.lookupVar? value == some (Solidity.Ty.uint 256))
+  | Solidity.AsmIdiom.revertBytes payload => do
+      require (env.lookupVar? payload == some Solidity.Ty.bytes &&
+          env.lookupLocalDataLocation? payload == some Solidity.DataLocation.memory)
         (TypeError.unsupported
-          "assembly idiom: transient store operands are not uint256 locals")
-  | Solidity.AsmIdiom.transientLoad target slot => do
-      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
-          env.lookupVar? target == some (Solidity.Ty.uint 256))
-        (TypeError.unsupported
-          "assembly idiom: transient load operands are not uint256 locals")
-  | Solidity.AsmIdiom.returnDataSize target => do
-      require (env.lookupVar? target == some (Solidity.Ty.uint 256))
-        (TypeError.unsupported "assembly idiom: returndata size target is not a uint256 local")
-  | Solidity.AsmIdiom.returnDataCopy target => do
-      require (env.lookupVar? target == some Solidity.Ty.bytes &&
-          env.lookupLocalDataLocation? target == some Solidity.DataLocation.memory)
-        (TypeError.unsupported "assembly idiom: returndata target is not a bytes memory local")
+          "assembly idiom: revert payload is not a bytes memory local")
   | _ => Except.error (TypeError.unsupported
       "assembly idiom: not expanded (malformed idiom payload)")
 

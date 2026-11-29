@@ -15469,6 +15469,180 @@
      }
     ]
    }
+  },
+  {
+   "name": "asm-panic-muldiv",
+   "description": "PANIC IDIOM (panicRevert, docs/assembly-idioms.md): OpenZeppelin Panic.panic's block mstore(0, 0x4e487b71) mstore(0x20, code) revert(0x1c, 0x24) expands to abi.encodeWithSignature(\"Panic(uint256)\", code) reverted through the leaf revertBytes, lowered to the new core statement revertBytes (revert with exactly those bytes). Reached directly (several codes, a library constant) and through verbatim OpenZeppelin Contracts v5.7.0 Math.mulDiv (division by zero, overflow, Floor/Ceil, the 512-bit path with its pureYul blocks inside unchecked). Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-panic-muldiv",
+    "match_contract": "AsmPanicMulDivForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-panic-muldiv/src/AsmPanicMulDiv.sol",
+    "contract": "RatioTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmPanicMulDiv"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmPanicMulDiv.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-safe-erc20-calls",
+   "description": "SAFEERC20 CALL IDIOM (optionalReturnCall, docs/assembly-idioms.md): OpenZeppelin v5.7 SafeERC20 _safeTransfer/_safeApprove/_safeTransferFrom blocks expand to a Solidity low-level call with the same calldata, the first returned word read over the scratch word the calldata left in memory, bubbling of a failed call's returndata (revertBytes) and the empty-return code-size rule. Verbatim OpenZeppelin Contracts v5.7.0 safeTransfer/trySafeTransfer/safeTransferFrom/trySafeTransferFrom/forceApprove against etched tokens returning true, nothing, false, revert data, 31 zero bytes (two recipients, one making the word 1), two words, 2, an empty revert, one byte, and an account without code. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders answering exactly each step's token calls.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-safe-erc20-calls",
+    "match_contract": "SafeErc20CallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-safe-erc20-calls/src/SafeErc20Calls.sol",
+    "contract": "PaymentRouter",
+    "namespace": "SolidCore.Solidity.SolcAstImport.SafeErc20Calls",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.SafeErc20Calls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.SafeErc20Calls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.SafeErc20Calls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.SafeErc20Calls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-authority-utils",
+   "description": "AUTHORITY STATICCALL IDIOM (staticcallBoolUint32, docs/assembly-idioms.md): OpenZeppelin AuthorityUtils.canCallWithDelay's block expands to a Solidity low-level staticcall with the abi.encodeCall bytes, the first two words of the returndata zero-padded to 64 bytes, immediate = word != 0 and delay clamped to 0 unless it fits in 32 bits. Verbatim OpenZeppelin Contracts v5.7.0 against etched authorities answering (true,0), (false,5), (false,0), the dirty word 2, delays 2^32 and 2^32-1, one word, nothing, three words, a revert, and an account without code, read directly and through a branch on !immediate. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-authority-utils",
+    "match_contract": "AuthorityUtilsCallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-authority-utils/src/AuthorityUtilsCalls.sol",
+    "contract": "GateKeeper",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AuthorityUtilsCalls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AuthorityUtilsCalls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-enumerable-set-values",
+   "description": "ENUMERABLESET VALUES IDIOM (memoryArrayRetype, docs/assembly-idioms.md): OpenZeppelin EnumerableSet typed values getters (`assembly { result := store }` right before `return result;`) expand to building result element by element from the bytes32[] copy, converted back to the element type. Verbatim OpenZeppelin Contracts v5.7.0 EnumerableSet (pruned to what is reached) for address, uint256 and bytes32 sets: adds, duplicates, swap-and-pop removals, maximal values, a memory loop over a returned list. Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-enumerable-set-values",
+    "match_contract": "EnumerableSetValuesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-enumerable-set-values/src/EnumerableSetValues.sol",
+    "contract": "MemberRegistry",
+    "namespace": "SolidCore.Solidity.SolcAstImport.EnumerableSetValues",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.EnumerableSetValues"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.EnumerableSetValues.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.EnumerableSetValues.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.EnumerableSetValues.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-decimals-typed-hash",
+   "description": "DECIMALS AND TYPED-DATA HASH IDIOMS (staticcallUint8, typedDataHash, docs/assembly-idioms.md): OpenZeppelin v5.7 SafeERC20.tryGetDecimals expands to a Solidity low-level staticcall of decimals() accepting a first word below 256 from at least 32 returned bytes; MessageHashUtils.toTypedDataHash to keccak256(abi.encodePacked(uint16(0x1901), domainSeparator, structHash)). Verbatim OpenZeppelin Contracts v5.7.0 (pruned to what is reached) against etched tokens answering 18, 255, 256, nothing, 31 bytes, a revert, two words, 0, and an account without code (also through 10 ** decimals, overflowing for 255), and four digests. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-decimals-typed-hash",
+    "match_contract": "DecimalsTypedHashForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-decimals-typed-hash/src/DecimalsTypedHash.sol",
+    "contract": "MetadataReader",
+    "namespace": "SolidCore.Solidity.SolcAstImport.DecimalsTypedHash",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.DecimalsTypedHash"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.DecimalsTypedHash.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.DecimalsTypedHash.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.DecimalsTypedHash.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
