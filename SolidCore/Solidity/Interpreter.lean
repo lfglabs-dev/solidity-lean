@@ -1246,6 +1246,14 @@ structure Runtime where
   memory : MemoryMap := {}
   nextMemory : Nat := 0
   nextMemoryByte : Nat := 0x80
+  /-- The EVM returndata buffer of the current frame: the output of the last
+      external interaction (call of any kind, or a failed creation's revert
+      data; empty after a successful creation). A frame's runtime is built
+      fresh at each external entry, so the buffer starts empty there;
+      internal calls keep it (`internalCallEnter?`/`internalCallFinish`
+      update only `locals`). Read only by the assembly idioms
+      `returnDataSize`/`returnDataCopy` (`docs/assembly-idioms.md`). -/
+  returnData : List Byte := []
   deriving Repr
 
 def Runtime.ofState (state : State) : Runtime :=
@@ -1281,7 +1289,12 @@ def Runtime.recordExternalInteraction
     state :=
       { runtime.state with
         externalInteractions :=
-          runtime.state.externalInteractions ++ [interaction] } }
+          runtime.state.externalInteractions ++ [interaction] }
+    returnData :=
+      match interaction with
+      | ExternalInteraction.lowLevelCall result => result.output
+      | ExternalInteraction.contractCreation result =>
+          if result.success then [] else result.output }
 
 def Runtime.pushScope (runtime : Runtime) : Runtime :=
   { runtime with locals := [] :: runtime.locals }
@@ -8776,6 +8789,12 @@ inductive Stmt where
       `Value.storageSlotRef` a `T storage p = s.inner;` bind produces, so every
       later use resolves fields, packing and mapping/array slots from `C`. -/
   | storageAliasAssignSlot : String -> Word -> StorageLayout -> Stmt
+  /-- `storageAliasAssignSlot` with the slot computed at run time: evaluate
+      the word expression, then re-point the storage-pointer binding to the
+      value of the pointer's declared type at that slot. The meaning of the
+      assembly idiom `assembly { r.slot := v }` with `v` a `bytes32`/`uint256`
+      variable (`docs/assembly-idioms.md`, `storageSlotBindVar`). -/
+  | storageAliasAssignSlotOf : String -> Expr -> StorageLayout -> Stmt
   | exprStmt : Expr -> Stmt
   | assign : LValue -> Expr -> Stmt
   | assignTuple : List (Option LValue) -> Expr -> Stmt
@@ -8834,6 +8853,20 @@ inductive Stmt where
   | revertError : Option String -> Stmt
   | revertErrorExpr : Expr -> Stmt
   | revert : String -> List Expr -> Stmt
+  /-- Revert with exactly these bytes as returndata (Yul `revert(p, n)` of a
+      `bytes` value; `docs/assembly-idioms.md`, `revertBytes`). -/
+  | revertBytes : Expr -> Stmt
+  /-- Yul `tstore(slot, value)`: write the word `value` to transient storage
+      slot `slot` (`docs/assembly-idioms.md`, `transientYul`). -/
+  | transientStoreWord : Expr -> Expr -> Stmt
+  /-- Yul `x := tload(slot)` into the `uint256` local `x`
+      (`docs/assembly-idioms.md`, `transientYul`). -/
+  | transientLoadWord : String -> Expr -> Stmt
+  /-- Yul `x := returndatasize()` into the `uint256` local `x`. -/
+  | returnDataSizeTo : String -> Stmt
+  /-- A copy of the returndata buffer into the `bytes memory` local `x`
+      (OpenZeppelin `LowLevelCall.returnData`). -/
+  | returnDataTo : String -> Stmt
   | emitEvent : String -> List Expr -> Stmt
   | selfdestruct : Expr -> Stmt
   | checked : Stmt -> Stmt
@@ -9182,6 +9215,9 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
         (Expr.normalizeStorageValueUsesList StoragePosition.valueUse indexes)
   | Stmt.storageAliasAssignSlot aliasName slot layout =>
       Stmt.storageAliasAssignSlot aliasName slot layout
+  | Stmt.storageAliasAssignSlotOf aliasName slot layout =>
+      Stmt.storageAliasAssignSlotOf aliasName
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse slot) layout
   | Stmt.exprStmt expr =>
       Stmt.exprStmt
         (Expr.normalizeStorageValueUses StoragePosition.pointerUse expr)
@@ -9323,6 +9359,18 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
       -- unpatched sibling of the `requireErrorExpr` reason).
       Stmt.revertErrorExpr
         (Expr.normalizeStorageValueUses StoragePosition.valueUse expr)
+  | Stmt.revertBytes expr =>
+      Stmt.revertBytes
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse expr)
+  | Stmt.transientStoreWord slot value =>
+      Stmt.transientStoreWord
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse slot)
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse value)
+  | Stmt.transientLoadWord target slot =>
+      Stmt.transientLoadWord target
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse slot)
+  | Stmt.returnDataSizeTo target => Stmt.returnDataSizeTo target
+  | Stmt.returnDataTo target => Stmt.returnDataTo target
   | Stmt.revert name args =>
       -- Custom-error revert args are ABI-encoded: value-use (#8).
       Stmt.revert name
@@ -9999,6 +10047,23 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
           with
           | some updated => pure (Result.normal updated)
           | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.storageAliasAssignSlotOf name slotExpr layout => do
+          match ← (Expr.eval
+              context runtime slotExpr).caught with
+          | Except.ok (slotValue, runtime') =>
+              -- a `bytes32` slot is a `Value.fixedBytes 32`, a `uint256` one a
+              -- `Value.word`; both are the full slot word.
+              match slotValue.expectWord with
+              | Except.ok slot =>
+                  match
+                    runtime'.assignStorageRefValue? name
+                      (Value.storageSlotRef slot layout)
+                  with
+                  | some updated => pure (Result.normal updated)
+                  | none =>
+                      pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.error err => pure (Result.reverted runtime' err)
+          | Except.error err => pure (Result.reverted runtime err)
       | Stmt.exprStmt expr => do
           match ← (Expr.eval
               context runtime expr).caught with
@@ -10895,6 +10960,57 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
                   pure (Result.reverted runtime' payload)
               | none =>
                   pure (Result.reverted runtime' RevertData.typeMismatch)
+          | Except.error err => pure (Result.reverted runtime err)
+      | Stmt.transientStoreWord slotExpr valueExpr => do
+          match ← (Expr.evalList
+              context runtime [slotExpr, valueExpr]).caught with
+          | Except.ok ([slotValue, wordValue], runtime') =>
+              match slotValue.expectWord, wordValue.expectWord with
+              | Except.ok slot, Except.ok word =>
+                  pure (Result.normal
+                    { runtime' with
+                      state := runtime'.state.storeTransientSlot slot word })
+              | Except.error err, _ => pure (Result.reverted runtime' err)
+              | _, Except.error err => pure (Result.reverted runtime' err)
+          | Except.ok (_, runtime') =>
+              pure (Result.reverted runtime' RevertData.typeMismatch)
+          | Except.error err => pure (Result.reverted runtime err)
+      | Stmt.transientLoadWord target slotExpr => do
+          match ← (Expr.eval
+              context runtime slotExpr).caught with
+          | Except.ok (slotValue, runtime') =>
+              match slotValue.expectWord with
+              | Except.ok slot =>
+                  match runtime'.assignLocal? target
+                      (Value.word (runtime'.state.loadTransientSlot slot)) with
+                  | some updated => pure (Result.normal updated)
+                  | none =>
+                      pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.error err => pure (Result.reverted runtime' err)
+          | Except.error err => pure (Result.reverted runtime err)
+      | Stmt.returnDataSizeTo target =>
+          match runtime.assignLocal? target
+              (Value.word runtime.returnData.length) with
+          | some updated => pure (Result.normal updated)
+          | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.returnDataTo target =>
+          match runtime.assignLocal? target (Value.bytes runtime.returnData) with
+          | some updated => pure (Result.normal updated)
+          | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.revertBytes bytesExpr => do
+          match ← (Expr.eval
+              context runtime bytesExpr).caught with
+          | Except.ok (value, runtime') =>
+              match runtime'.materializeForValueUseList context [value] with
+              | Except.ok [value] =>
+                  match value.asBytes? with
+                  | some bytes =>
+                      pure (Result.reverted runtime' (RevertData.raw bytes))
+                  | none =>
+                      pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.ok _ =>
+                  pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.error err => pure (Result.reverted runtime' err)
           | Except.error err => pure (Result.reverted runtime err)
       | Stmt.revert name exprs => do
           match ← (Expr.evalList

@@ -45,12 +45,12 @@ METADATA_NODE_TYPES: set[str] = {'StructuredDocumentation'}
 EXCLUDED_NODE_TYPES: dict[str, str] = {'ImportDirective': 'import resolution is intentionally out of scope', 'InlineAssembly': 'inline assembly/Yul is intentionally out of scope'}
 SOURCE_CHILD_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'baseType'), ('ArrayTypeName', 'length'), ('Assignment', 'leftHandSide'), ('Assignment', 'rightHandSide'), ('BinaryOperation', 'leftExpression'), ('BinaryOperation', 'rightExpression'), ('Block', 'statements'), ('Conditional', 'condition'), ('Conditional', 'falseExpression'), ('Conditional', 'trueExpression'), ('ContractDefinition', 'baseContracts'), ('ContractDefinition', 'nodes'), ('DoWhileStatement', 'body'), ('DoWhileStatement', 'condition'), ('ElementaryTypeNameExpression', 'typeName'), ('EmitStatement', 'eventCall'), ('EnumDefinition', 'members'), ('ErrorDefinition', 'parameters'), ('EventDefinition', 'parameters'), ('ExpressionStatement', 'expression'), ('ForStatement', 'body'), ('ForStatement', 'condition'), ('ForStatement', 'initializationExpression'), ('ForStatement', 'loopExpression'), ('FunctionCall', 'arguments'), ('FunctionCall', 'expression'), ('FunctionCallOptions', 'expression'), ('FunctionCallOptions', 'options'), ('FunctionDefinition', 'body'), ('FunctionDefinition', 'modifiers'), ('FunctionDefinition', 'overrides'), ('FunctionDefinition', 'parameters'), ('FunctionDefinition', 'returnParameters'), ('FunctionTypeName', 'parameterTypes'), ('FunctionTypeName', 'returnParameterTypes'), ('IfStatement', 'condition'), ('IfStatement', 'falseBody'), ('IfStatement', 'trueBody'), ('IndexAccess', 'baseExpression'), ('IndexAccess', 'indexExpression'), ('IndexRangeAccess', 'baseExpression'), ('IndexRangeAccess', 'endExpression'), ('IndexRangeAccess', 'startExpression'), ('InheritanceSpecifier', 'arguments'), ('InheritanceSpecifier', 'baseName'), ('Mapping', 'keyType'), ('Mapping', 'valueType'), ('MemberAccess', 'expression'), ('ModifierDefinition', 'body'), ('ModifierDefinition', 'overrides'), ('ModifierDefinition', 'parameters'), ('ModifierInvocation', 'arguments'), ('ModifierInvocation', 'modifierName'), ('NewExpression', 'typeName'), ('OverrideSpecifier', 'overrides'), ('ParameterList', 'parameters'), ('Return', 'expression'), ('RevertStatement', 'errorCall'), ('SourceUnit', 'nodes'), ('StructDefinition', 'members'), ('TryCatchClause', 'block'), ('TryCatchClause', 'parameters'), ('TryStatement', 'clauses'), ('TryStatement', 'externalCall'), ('TupleExpression', 'components'), ('UnaryOperation', 'subExpression'), ('UncheckedBlock', 'statements'), ('UserDefinedTypeName', 'pathNode'), ('UserDefinedValueTypeDefinition', 'underlyingType'), ('UsingForDirective', 'functionList.definition'), ('UsingForDirective', 'functionList.function'), ('UsingForDirective', 'libraryName'), ('UsingForDirective', 'typeName'), ('VariableDeclaration', 'overrides'), ('VariableDeclaration', 'typeName'), ('VariableDeclaration', 'value'), ('VariableDeclarationStatement', 'declarations'), ('VariableDeclarationStatement', 'initialValue'), ('WhileStatement', 'body'), ('WhileStatement', 'condition')}
 METADATA_CHILD_FIELDS: set[tuple[str, str]] = {('ContractDefinition', 'documentation'), ('EnumDefinition', 'documentation'), ('ErrorDefinition', 'documentation'), ('EventDefinition', 'documentation'), ('FunctionDefinition', 'documentation'), ('ModifierDefinition', 'documentation'), ('StructDefinition', 'documentation'), ('VariableDeclaration', 'documentation')}
-SOURCE_SCALAR_FIELDS: set[tuple[str, str]] = {('AssemblyIdiom', 'idiom'), ('AssemblyIdiom', 'slot'), ('AssemblyIdiom', 'target'), ('Assignment', 'operator'), ('BinaryOperation', 'operator'), ('ContractDefinition', 'abstract'), ('ContractDefinition', 'contractKind'), ('ContractDefinition', 'name'), ('ElementaryTypeName', 'name'), ('ElementaryTypeName', 'stateMutability'), ('EnumDefinition', 'name'), ('EnumValue', 'name'), ('ErrorDefinition', 'name'), ('EventDefinition', 'anonymous'), ('EventDefinition', 'name'), ('FunctionCall', 'names'), ('FunctionCallOptions', 'names'), ('FunctionDefinition', 'kind'), ('FunctionDefinition', 'name'), ('FunctionDefinition', 'stateMutability'), ('FunctionDefinition', 'virtual'), ('FunctionDefinition', 'visibility'), ('FunctionTypeName', 'stateMutability'), ('FunctionTypeName', 'visibility'), ('Identifier', 'name'), ('IdentifierPath', 'name'), ('Literal', 'hexValue'), ('Literal', 'kind'), ('Literal', 'subdenomination'), ('Literal', 'value'), ('MemberAccess', 'memberName'), ('ModifierDefinition', 'name'), ('ModifierDefinition', 'virtual'), ('PragmaDirective', 'literals'), ('StructDefinition', 'name'), ('TryCatchClause', 'errorName'), ('TupleExpression', 'components'), ('TupleExpression', 'isInlineArray'), ('UnaryOperation', 'operator'), ('UnaryOperation', 'prefix'), ('UserDefinedValueTypeDefinition', 'name'), ('UsingForDirective', 'functionList.operator'), ('UsingForDirective', 'global'), ('VariableDeclaration', 'constant'), ('VariableDeclaration', 'indexed'), ('VariableDeclaration', 'mutability'), ('VariableDeclaration', 'name'), ('VariableDeclaration', 'stateVariable'), ('VariableDeclaration', 'storageLocation'), ('VariableDeclaration', 'visibility'), ('VariableDeclarationStatement', 'declarations')}
+SOURCE_SCALAR_FIELDS: set[tuple[str, str]] = {('AssemblyIdiom', 'idiom'), ('AssemblyIdiom', 'lean'), ('AssemblyIdiom', 'slot'), ('AssemblyIdiom', 'target'), ('Assignment', 'operator'), ('BinaryOperation', 'operator'), ('ContractDefinition', 'abstract'), ('ContractDefinition', 'contractKind'), ('ContractDefinition', 'name'), ('ElementaryTypeName', 'name'), ('ElementaryTypeName', 'stateMutability'), ('EnumDefinition', 'name'), ('EnumValue', 'name'), ('ErrorDefinition', 'name'), ('EventDefinition', 'anonymous'), ('EventDefinition', 'name'), ('FunctionCall', 'names'), ('FunctionCallOptions', 'names'), ('FunctionDefinition', 'kind'), ('FunctionDefinition', 'name'), ('FunctionDefinition', 'stateMutability'), ('FunctionDefinition', 'virtual'), ('FunctionDefinition', 'visibility'), ('FunctionTypeName', 'stateMutability'), ('FunctionTypeName', 'visibility'), ('Identifier', 'name'), ('IdentifierPath', 'name'), ('Literal', 'hexValue'), ('Literal', 'kind'), ('Literal', 'subdenomination'), ('Literal', 'value'), ('MemberAccess', 'memberName'), ('ModifierDefinition', 'name'), ('ModifierDefinition', 'virtual'), ('PragmaDirective', 'literals'), ('StructDefinition', 'name'), ('TryCatchClause', 'errorName'), ('TupleExpression', 'components'), ('TupleExpression', 'isInlineArray'), ('UnaryOperation', 'operator'), ('UnaryOperation', 'prefix'), ('UserDefinedValueTypeDefinition', 'name'), ('UsingForDirective', 'functionList.operator'), ('UsingForDirective', 'global'), ('VariableDeclaration', 'constant'), ('VariableDeclaration', 'indexed'), ('VariableDeclaration', 'mutability'), ('VariableDeclaration', 'name'), ('VariableDeclaration', 'stateVariable'), ('VariableDeclaration', 'storageLocation'), ('VariableDeclaration', 'visibility'), ('VariableDeclarationStatement', 'declarations')}
 ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescriptions.typeIdentifier'), ('ArrayTypeName', 'typeDescriptions.typeString'), ('Assignment', 'isConstant'), ('Assignment', 'isLValue'), ('Assignment', 'isPure'), ('Assignment', 'lValueRequested'), ('Assignment', 'typeDescriptions.typeIdentifier'), ('Assignment', 'typeDescriptions.typeString'), ('BinaryOperation', 'commonType.typeIdentifier'), ('BinaryOperation', 'commonType.typeString'), ('BinaryOperation', 'isConstant'), ('BinaryOperation', 'isLValue'), ('BinaryOperation', 'isPure'), ('BinaryOperation', 'lValueRequested'), ('BinaryOperation', 'function'), ('BinaryOperation', 'typeDescriptions.typeIdentifier'), ('BinaryOperation', 'typeDescriptions.typeString'), ('Conditional', 'isConstant'), ('Conditional', 'isLValue'), ('Conditional', 'isPure'), ('Conditional', 'lValueRequested'), ('Conditional', 'typeDescriptions.typeIdentifier'), ('Conditional', 'typeDescriptions.typeString'), ('ContractDefinition', 'fullyImplemented'), ('ElementaryTypeName', 'typeDescriptions.typeIdentifier'), ('ElementaryTypeName', 'typeDescriptions.typeString'), ('ElementaryTypeNameExpression', 'argumentTypes.typeIdentifier'), ('ElementaryTypeNameExpression', 'argumentTypes.typeString'), ('ElementaryTypeNameExpression', 'isConstant'), ('ElementaryTypeNameExpression', 'isLValue'), ('ElementaryTypeNameExpression', 'isPure'), ('ElementaryTypeNameExpression', 'lValueRequested'), ('ElementaryTypeNameExpression', 'typeDescriptions.typeIdentifier'), ('ElementaryTypeNameExpression', 'typeDescriptions.typeString'), ('ForStatement', 'isSimpleCounterLoop'), ('FunctionCall', 'argumentTypes.typeIdentifier'), ('FunctionCall', 'argumentTypes.typeString'), ('FunctionCall', 'isConstant'), ('FunctionCall', 'isLValue'), ('FunctionCall', 'isPure'), ('FunctionCall', 'kind'), ('FunctionCall', 'lValueRequested'), ('FunctionCall', 'tryCall'), ('FunctionCall', 'typeDescriptions.typeIdentifier'), ('FunctionCall', 'typeDescriptions.typeString'), ('FunctionCallOptions', 'argumentTypes.typeIdentifier'), ('FunctionCallOptions', 'argumentTypes.typeString'), ('FunctionCallOptions', 'isConstant'), ('FunctionCallOptions', 'isLValue'), ('FunctionCallOptions', 'isPure'), ('FunctionCallOptions', 'lValueRequested'), ('FunctionCallOptions', 'typeDescriptions.typeIdentifier'), ('FunctionCallOptions', 'typeDescriptions.typeString'), ('FunctionDefinition', 'implemented'), ('FunctionTypeName', 'typeDescriptions.typeIdentifier'), ('FunctionTypeName', 'typeDescriptions.typeString'), ('Identifier', 'argumentTypes.typeIdentifier'), ('Identifier', 'argumentTypes.typeString'), ('Identifier', 'typeDescriptions.typeIdentifier'), ('Identifier', 'typeDescriptions.typeString'), ('IndexAccess', 'argumentTypes.typeIdentifier'), ('IndexAccess', 'argumentTypes.typeString'), ('IndexAccess', 'isConstant'), ('IndexAccess', 'isLValue'), ('IndexAccess', 'isPure'), ('IndexAccess', 'lValueRequested'), ('IndexAccess', 'typeDescriptions.typeIdentifier'), ('IndexAccess', 'typeDescriptions.typeString'), ('IndexRangeAccess', 'isConstant'), ('IndexRangeAccess', 'isLValue'), ('IndexRangeAccess', 'isPure'), ('IndexRangeAccess', 'lValueRequested'), ('IndexRangeAccess', 'typeDescriptions.typeIdentifier'), ('IndexRangeAccess', 'typeDescriptions.typeString'), ('Literal', 'isConstant'), ('Literal', 'isLValue'), ('Literal', 'isPure'), ('Literal', 'lValueRequested'), ('Literal', 'typeDescriptions.typeIdentifier'), ('Literal', 'typeDescriptions.typeString'), ('Mapping', 'typeDescriptions.typeIdentifier'), ('Mapping', 'typeDescriptions.typeString'), ('MemberAccess', 'argumentTypes.typeIdentifier'), ('MemberAccess', 'argumentTypes.typeString'), ('MemberAccess', 'isConstant'), ('MemberAccess', 'isLValue'), ('MemberAccess', 'isPure'), ('MemberAccess', 'lValueRequested'), ('MemberAccess', 'typeDescriptions.typeIdentifier'), ('MemberAccess', 'typeDescriptions.typeString'), ('ModifierInvocation', 'kind'), ('NewExpression', 'argumentTypes.typeIdentifier'), ('NewExpression', 'argumentTypes.typeString'), ('NewExpression', 'isConstant'), ('NewExpression', 'isLValue'), ('NewExpression', 'isPure'), ('NewExpression', 'lValueRequested'), ('NewExpression', 'typeDescriptions.typeIdentifier'), ('NewExpression', 'typeDescriptions.typeString'), ('TupleExpression', 'argumentTypes.typeIdentifier'), ('TupleExpression', 'argumentTypes.typeString'), ('TupleExpression', 'isConstant'), ('TupleExpression', 'isLValue'), ('TupleExpression', 'isPure'), ('TupleExpression', 'lValueRequested'), ('TupleExpression', 'typeDescriptions.typeIdentifier'), ('TupleExpression', 'typeDescriptions.typeString'), ('UnaryOperation', 'function'), ('UnaryOperation', 'isConstant'), ('UnaryOperation', 'isLValue'), ('UnaryOperation', 'isPure'), ('UnaryOperation', 'lValueRequested'), ('UnaryOperation', 'typeDescriptions.typeIdentifier'), ('UnaryOperation', 'typeDescriptions.typeString'), ('UserDefinedTypeName', 'typeDescriptions.typeIdentifier'), ('UserDefinedTypeName', 'typeDescriptions.typeString'), ('VariableDeclaration', 'typeDescriptions.typeIdentifier'), ('VariableDeclaration', 'typeDescriptions.typeString')}
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
-    ('AssemblyIdiom', 'idiom'): {'storageSlotBind'},
+    ('AssemblyIdiom', 'idiom'): {'bubbleReturnData', 'callNoOutput', 'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'returnDataCopy', 'returnDataSize', 'revertBytes', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'transientYul', 'typedDataHash'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -587,10 +587,775 @@ def match_storage_slot_bind(node: dict[str, Any], function: dict[str, Any] | Non
     return {"idiom": "storageSlotBind", "target": ret["name"], "slot": str(slot)}
 
 
+# --- memory-free Yul (`pureYul`) --------------------------------------------
+
+# Yul builtin -> (Lean constructor, arity). Only pure word functions: no
+# memory, storage, transient storage, calls, logs or environment reads.
+PURE_YUL_BUILTINS: dict[str, tuple[str, int]] = {
+    "add": ("YulBuiltin.add", 2), "sub": ("YulBuiltin.sub", 2),
+    "mul": ("YulBuiltin.mul", 2), "div": ("YulBuiltin.div", 2),
+    "mod": ("YulBuiltin.mod", 2), "addmod": ("YulBuiltin.addmod", 3),
+    "mulmod": ("YulBuiltin.mulmod", 3), "lt": ("YulBuiltin.lt", 2),
+    "gt": ("YulBuiltin.gt", 2), "eq": ("YulBuiltin.eq", 2),
+    "iszero": ("YulBuiltin.iszero", 1), "and": ("YulBuiltin.and", 2),
+    "or": ("YulBuiltin.or", 2), "xor": ("YulBuiltin.xor", 2),
+    "not": ("YulBuiltin.not", 1), "shl": ("YulBuiltin.shl", 2),
+    "shr": ("YulBuiltin.shr", 2),
+}
+# builtins whose result is always 0 or 1
+_YUL_BOOLEAN_BUILTINS = {"lt", "gt", "eq", "iszero"}
+# builtins that keep 0/1 inputs in 0/1
+_YUL_BOOLEAN_PRESERVING = {"and", "or", "xor"}
+
+
+class _NoMatch(Exception):
+    pass
+
+
+def _value_type_view(type_id: Any, declarations: dict[int, dict[str, Any]] | None = None,
+                     scope_name: str | None = None) -> str | None:
+    """`YulWordView` of a Solidity value type, from solc's type identifier
+    (a user-defined value type through its definition's underlying type)."""
+    if not isinstance(type_id, str):
+        return None
+    m = re.fullmatch(r"t_userDefinedValueType\$_\w+_\$(\d+)", type_id)
+    if m and declarations is not None:
+        definition = declarations.get(int(m.group(1)))
+        if not isinstance(definition, dict) or definition.get("nodeType") != "UserDefinedValueTypeDefinition":
+            return None
+        canonical = definition.get("canonicalName")
+        underlying = ((definition.get("underlyingType") or {}).get("typeDescriptions") or {}).get("typeIdentifier")
+        inner = _value_type_view(underlying)
+        if not isinstance(canonical, str) or inner is None:
+            return None
+        segments = canonical.split(".")
+        # Inside the contract or library declaring it, the type is named
+        # unqualified (as the source would name it there).
+        if len(segments) == 2 and segments[0] == scope_name:
+            segments = segments[1:]
+        return f"(YulWordView.udvt {lean_list([lean_string(x) for x in segments])} {inner})"
+    if re.fullmatch(r"t_uint\d+", type_id):
+        return "YulWordView.uint"
+    if re.fullmatch(r"t_int\d+", type_id):
+        return "YulWordView.int"
+    if type_id == "t_bool":
+        return "YulWordView.bool"
+    if type_id in ("t_address", "t_address_payable"):
+        return "YulWordView.address"
+    if re.fullmatch(r"t_bytes\d+", type_id):
+        return "YulWordView.fixedBytes"
+    return None
+
+
+_YUL_TARGETS = {"t_uint256": "YulTarget.uint256", "t_int256": "YulTarget.int256",
+                "t_bytes32": "YulTarget.bytes32", "t_bool": "YulTarget.bool"}
+
+
+def _function_local(declaration: Any, function: dict[str, Any] | None) -> bool:
+    """A parameter, return parameter or local variable of `function` (not a
+    state variable or constant)."""
+    if function is None or not isinstance(declaration, dict):
+        return False
+    if declaration.get("nodeType") != "VariableDeclaration":
+        return False
+    if declaration.get("stateVariable") or declaration.get("constant"):
+        return False
+    return declaration.get("scope") in _scope_ids(function)
+
+
+def _scope_ids(function: dict[str, Any]) -> set[int]:
+    """Ids of `function` and every block nested in it (solc's `scope` of a
+    local declaration is its enclosing function or block)."""
+    found: set[int] = set()
+
+    def go(item: Any) -> None:
+        if isinstance(item, dict):
+            if isinstance(item.get("id"), int) and item.get("nodeType") in (
+                    "FunctionDefinition", "ModifierDefinition", "Block", "UncheckedBlock",
+                    "ForStatement", "TryCatchClause"):
+                found.add(item["id"])
+            for child in item.values():
+                go(child)
+        elif isinstance(item, list):
+            for child in item:
+                go(child)
+
+    go(function)
+    return found
+
+
+class _PureYulTranslator:
+    """Translate a memory-free Yul block to `List YulStmt` Lean source."""
+
+    def __init__(self, node: dict[str, Any], function: dict[str, Any] | None,
+                 declarations: dict[int, dict[str, Any]], transient: bool = False):
+        self.transient = transient
+        self.transient_ops = 0
+        self.node = node
+        self.function = function
+        self.declarations = declarations
+        self.scopes: list[dict[str, int]] = []
+        self.next_local = 0
+        self.used_refs = 0
+
+    def scope_name(self) -> str | None:
+        """Name of the contract or library enclosing the function."""
+        scope = (self.function or {}).get("scope")
+        contract = self.declarations.get(scope) if isinstance(scope, int) else None
+        return contract.get("name") if isinstance(contract, dict) else None
+
+    def local(self, name: str) -> int | None:
+        for scope in reversed(self.scopes):
+            if name in scope:
+                return scope[name]
+        return None
+
+    def external(self, ident: dict[str, Any]) -> dict[str, Any]:
+        ref = _asm_reference_at(self.node, ident)
+        if ref is None or ref.get("isSlot") or ref.get("isOffset") \
+                or ref.get("suffix") is not None:
+            raise _NoMatch
+        declaration = self.declarations.get(ref.get("declaration"))
+        if not _function_local(declaration, self.function):
+            raise _NoMatch
+        self.used_refs += 1
+        return declaration
+
+    def expr(self, e: Any) -> tuple[str, bool]:
+        """(Lean term, whether the value is always 0 or 1)."""
+        if not isinstance(e, dict):
+            raise _NoMatch
+        kind = e.get("nodeType")
+        if kind == "YulLiteral":
+            if e.get("kind") != "number":
+                raise _NoMatch
+            value = _plain_number_literal_value(e.get("value"))
+            if value is None:
+                raise _NoMatch
+            return f"(YulExpr.lit {value})", value in (0, 1)
+        if kind == "YulIdentifier":
+            name = e.get("name")
+            index = self.local(name) if isinstance(name, str) else None
+            if index is not None:
+                if _asm_reference_at(self.node, e) is not None:
+                    raise _NoMatch
+                return f"(YulExpr.var {index})", False
+            declaration = self.external(e)
+            view = _value_type_view((declaration.get("typeDescriptions") or {}).get("typeIdentifier"),
+                                    self.declarations if self.transient else None,
+                                    self.scope_name())
+            if view is None:
+                raise _NoMatch
+            return (f"(YulExpr.ext {lean_string(declaration['name'])} {view})",
+                    view == "YulWordView.bool")
+        if kind == "YulFunctionCall":
+            fn = (e.get("functionName") or {}).get("name")
+            args = e.get("arguments")
+            if fn not in PURE_YUL_BUILTINS or not isinstance(args, list):
+                raise _NoMatch
+            ctor, arity = PURE_YUL_BUILTINS[fn]
+            if len(args) != arity:
+                raise _NoMatch
+            parts = [self.expr(arg) for arg in args]
+            boolean = fn in _YUL_BOOLEAN_BUILTINS or (
+                fn in _YUL_BOOLEAN_PRESERVING and all(b for _, b in parts))
+            return f"(YulExpr.call {ctor} {lean_list([t for t, _ in parts])})", boolean
+        raise _NoMatch
+
+    def block(self, statements: Any) -> list[str]:
+        if not isinstance(statements, list):
+            raise _NoMatch
+        self.scopes.append({})
+        try:
+            return [self.stmt(s) for s in statements]
+        finally:
+            self.scopes.pop()
+
+    def stmt(self, s: Any) -> str:
+        if not isinstance(s, dict):
+            raise _NoMatch
+        kind = s.get("nodeType")
+        if kind == "YulVariableDeclaration":
+            variables = s.get("variables")
+            if not isinstance(variables, list) or len(variables) != 1:
+                raise _NoMatch
+            name = variables[0].get("name")
+            if not isinstance(name, str) or variables[0].get("type") not in (None, ""):
+                raise _NoMatch
+            value = s.get("value")
+            term = "none" if value is None else f"(some {self.expr(value)[0]})"
+            index = self.next_local
+            self.next_local += 1
+            self.scopes[-1][name] = index
+            return f"(YulStmt.letVar {index} {term})"
+        if kind == "YulExpressionStatement" and self.transient:
+            call = s.get("expression") or {}
+            if (call.get("nodeType") != "YulFunctionCall"
+                    or (call.get("functionName") or {}).get("name") != "tstore"
+                    or len(call.get("arguments") or []) != 2):
+                raise _NoMatch
+            slot, value = (self.expr(a)[0] for a in call["arguments"])
+            self.transient_ops += 1
+            return f"(YulStmt.tstore {slot} {value})"
+        if kind == "YulAssignment":
+            targets = s.get("variableNames")
+            if not isinstance(targets, list) or len(targets) != 1:
+                raise _NoMatch
+            target = targets[0]
+            raw = s.get("value") or {}
+            if (self.transient and raw.get("nodeType") == "YulFunctionCall"
+                    and (raw.get("functionName") or {}).get("name") == "tload"):
+                args = raw.get("arguments") or []
+                if len(args) != 1 or (self.local(target.get("name")) is not None
+                                      and _asm_reference_at(self.node, target) is None):
+                    raise _NoMatch
+                slot = self.expr(args[0])[0]
+                declaration = self.external(target)
+                type_id = (declaration.get("typeDescriptions") or {}).get("typeIdentifier")
+                target_ctor = dict(_YUL_TARGETS, t_address="YulTarget.address").get(type_id)
+                if target_ctor is None:
+                    raise _NoMatch
+                self.transient_ops += 1
+                return (f"(YulStmt.assignExtTload {lean_string(declaration['name'])} "
+                        f"{target_ctor} {slot})")
+            value, boolean = self.expr(s.get("value"))
+            index = self.local(target.get("name"))
+            if index is not None and _asm_reference_at(self.node, target) is None:
+                return f"(YulStmt.assignVar {index} {value})"
+            declaration = self.external(target)
+            type_id = (declaration.get("typeDescriptions") or {}).get("typeIdentifier")
+            target_ctor = _YUL_TARGETS.get(type_id)
+            if target_ctor is None or (target_ctor == "YulTarget.bool" and not boolean):
+                raise _NoMatch
+            return (f"(YulStmt.assignExt {lean_string(declaration['name'])} "
+                    f"{target_ctor} {value})")
+        if kind == "YulIf":
+            cond = self.expr(s.get("condition"))[0]
+            body = s.get("body") or {}
+            if body.get("nodeType") != "YulBlock":
+                raise _NoMatch
+            return f"(YulStmt.ifThen {cond} {lean_list(self.block(body.get('statements')))})"
+        if kind == "YulBlock":
+            return f"(YulStmt.block {lean_list(self.block(s.get('statements')))})"
+        raise _NoMatch
+
+
+def match_pure_yul(node: dict[str, Any], function: dict[str, Any] | None,
+                   declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """A memory-free Yul block (OpenZeppelin `SafeCast.toUint(bool)`,
+    `Math.mul512`, the `Math.mulDiv` remainder/twos steps, `Math.tryMul`):
+
+        assembly { u := iszero(iszero(b)) }
+
+    Statements: single-variable `let`, single-target assignment, `if`, nested
+    blocks. Expressions: number literals, Yul locals, and the pure word
+    builtins of `PURE_YUL_BUILTINS`. Every external reference is a plain read
+    or write (no `.slot`/`.offset`) of a value-typed parameter, return or
+    local of the enclosing function; an assigned Solidity variable is
+    `uint256`, `int256`, `bytes32`, or a `bool` given an expression that is
+    always 0 or 1. Meaning: that computation in `unchecked` `uint256`
+    Solidity with Yul's results (`AsmIdiom.pureYul`)."""
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    if block.get("nodeType") != "YulBlock":
+        return None
+    translator = _PureYulTranslator(node, function, declarations)
+    try:
+        body = translator.block(block.get("statements"))
+    except _NoMatch:
+        return None
+    if not body or translator.used_refs != len(node.get("externalReferences", [])):
+        return None
+    return {"idiom": "pureYul", "lean": f"AsmIdiom.pureYul {lean_list(body)}"}
+
+
+def match_transient_yul(node: dict[str, Any], function: dict[str, Any] | None,
+                        declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """`pureYul` plus transient storage (OpenZeppelin `TransientSlot`,
+    offset addressing `tstore(add(base, i), v)` / `x := tload(add(base, i))`):
+    expression statements `tstore(slot, value)` and assignments
+    `x := tload(slot)` to a Solidity variable (`uint256`, `int256`,
+    `bytes32`, `bool`, `address`), with slots and values in the `pureYul`
+    subset; user-defined value types read through their underlying type. At
+    least one transient access. Meaning: `AsmIdiom.transientYul`."""
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    if block.get("nodeType") != "YulBlock":
+        return None
+    translator = _PureYulTranslator(node, function, declarations, transient=True)
+    try:
+        body = translator.block(block.get("statements"))
+    except _NoMatch:
+        return None
+    if not body or translator.transient_ops == 0 \
+            or translator.used_refs != len(node.get("externalReferences", [])):
+        return None
+    return {"idiom": "transientYul", "lean": f"AsmIdiom.transientYul {lean_list(body)}"}
+
+
+def match_storage_slot_bind_var(node: dict[str, Any], function: dict[str, Any] | None,
+                                declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """ERC-7201 getter with the slot in a variable (OpenZeppelin >= 5.3
+    `Initializable`, `StorageSlot.getXSlot(bytes32 slot)`):
+
+        function _getS() private pure returns (S storage $) {
+            bytes32 slot = _slot();
+            assembly { $.slot := slot }
+        }
+        function getAddressSlot(bytes32 slot) internal pure returns (AddressSlot storage r) {
+            assembly { r.slot := slot }
+        }
+
+    As `storageSlotBind`, except that the value is a `YulIdentifier` naming a
+    `bytes32`/`uint256` parameter or local of the function (no suffix), the
+    function may have parameters, and statements may precede the block,
+    which must be the LAST statement of the body. Meaning: the returned
+    pointer refers to the struct at the slot the variable holds when the
+    block runs."""
+    if function is None or function.get("nodeType") != "FunctionDefinition":
+        return None
+    if function.get("kind") not in ("function", "freeFunction"):
+        return None
+    if function.get("stateMutability") not in ("pure", "view"):
+        return None
+    if function.get("modifiers"):
+        return None
+    returns = (function.get("returnParameters") or {}).get("parameters")
+    statements = (function.get("body") or {}).get("statements")
+    if not isinstance(returns, list) or len(returns) != 1:
+        return None
+    if not isinstance(statements, list) or not statements or statements[-1] is not node:
+        return None
+    ret = returns[0]
+    ret_type = (ret.get("typeDescriptions") or {}).get("typeIdentifier", "")
+    if ret.get("storageLocation") != "storage" or not (
+            ret_type.startswith("t_struct$") and ret_type.endswith("_storage_ptr")):
+        return None
+    if not isinstance(ret.get("name"), str) or not ret.get("name"):
+        return None
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    body = block.get("statements")
+    if block.get("nodeType") != "YulBlock" or not isinstance(body, list) or len(body) != 1:
+        return None
+    assignment = body[0]
+    if not isinstance(assignment, dict) or assignment.get("nodeType") != "YulAssignment":
+        return None
+    targets = assignment.get("variableNames")
+    value = assignment.get("value")
+    if not isinstance(targets, list) or len(targets) != 1 or not isinstance(value, dict):
+        return None
+    target_ref = _asm_reference_at(node, targets[0])
+    if target_ref is None or target_ref.get("declaration") != ret.get("id"):
+        return None
+    if target_ref.get("isSlot") is not True or target_ref.get("isOffset") is not False \
+            or target_ref.get("suffix") != "slot":
+        return None
+    if value.get("nodeType") != "YulIdentifier":
+        return None
+    value_ref = _asm_reference_at(node, value)
+    if value_ref is None or value_ref.get("isSlot") or value_ref.get("isOffset") \
+            or value_ref.get("suffix") is not None:
+        return None
+    declaration = declarations.get(value_ref.get("declaration"))
+    if not _function_local(declaration, function):
+        return None
+    if declaration is ret:
+        return None
+    if (declaration.get("typeDescriptions") or {}).get("typeIdentifier") not in ("t_bytes32", "t_uint256"):
+        return None
+    if len(node.get("externalReferences", [])) != 2:
+        return None
+    return {"idiom": "storageSlotBindVar",
+            "lean": f"AsmIdiom.storageSlotBindVar {lean_string(ret['name'])} "
+                    f"{lean_string(declaration['name'])}"}
+
+
+# --- template idioms ----------------------------------------------------------
+#
+# Fixed OpenZeppelin blocks are matched against a CANONICAL rendering of their
+# Yul AST: statements joined by `;`, `{...}` for blocks, number literals in
+# decimal, string literals as `hex:<hexValue>`, Yul locals as `%0, %1, ...`
+# (declaration order) and external references as roles `@0, @1, ...` (order
+# of first occurrence, one role per Solidity declaration). The template must
+# equal the rendering exactly; each role must then satisfy its type rule.
+# Matching is on structure, never on source text or identifier spelling.
+
+
+def _canonical_yul(node: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
+    roles: list[int] = []
+    role_decls: list[dict[str, Any]] = []
+    locals_: list[dict[str, int]] = []
+    counter = [0]
+
+    def ident(e: dict[str, Any]) -> str:
+        name = e.get("name")
+        ref = _asm_reference_at(node, e)
+        if ref is None:
+            for scope in reversed(locals_):
+                if name in scope:
+                    return f"%{scope[name]}"
+            raise _NoMatch
+        if ref.get("isSlot") or ref.get("isOffset") or ref.get("suffix") is not None:
+            raise _NoMatch
+        decl = ref.get("declaration")
+        if decl not in roles:
+            roles.append(decl)
+        return f"@{roles.index(decl)}"
+
+    def expr(e: Any) -> str:
+        if not isinstance(e, dict):
+            raise _NoMatch
+        kind = e.get("nodeType")
+        if kind == "YulLiteral":
+            if e.get("kind") == "number":
+                value = _plain_number_literal_value(e.get("value"))
+                if value is None:
+                    raise _NoMatch
+                return str(value)
+            if e.get("kind") == "string" and isinstance(e.get("hexValue"), str):
+                return "hex:" + e["hexValue"]
+            raise _NoMatch
+        if kind == "YulIdentifier":
+            return ident(e)
+        if kind == "YulFunctionCall":
+            name = (e.get("functionName") or {}).get("name")
+            if not isinstance(name, str):
+                raise _NoMatch
+            return name + "(" + ",".join(expr(a) for a in e.get("arguments") or []) + ")"
+        raise _NoMatch
+
+    def block(statements: Any) -> str:
+        if not isinstance(statements, list):
+            raise _NoMatch
+        locals_.append({})
+        try:
+            return ";".join(stmt(s) for s in statements)
+        finally:
+            locals_.pop()
+
+    def stmt(s: Any) -> str:
+        if not isinstance(s, dict):
+            raise _NoMatch
+        kind = s.get("nodeType")
+        if kind == "YulVariableDeclaration":
+            names = []
+            for var in s.get("variables") or []:
+                locals_[-1][var.get("name")] = counter[0]
+                names.append(f"%{counter[0]}")
+                counter[0] += 1
+            value = s.get("value")
+            return "let " + ",".join(names) + ("" if value is None else " := " + expr(value))
+        if kind == "YulAssignment":
+            targets = ",".join(ident(t) for t in s.get("variableNames") or [])
+            return targets + " := " + expr(s.get("value"))
+        if kind == "YulExpressionStatement":
+            return expr(s.get("expression"))
+        if kind == "YulIf":
+            return "if " + expr(s.get("condition")) + " {" + block((s.get("body") or {}).get("statements")) + "}"
+        if kind == "YulBlock":
+            return "{" + block(s.get("statements")) + "}"
+        raise _NoMatch
+
+    ast = node.get("AST") or {}
+    if ast.get("nodeType") != "YulBlock":
+        return None
+    try:
+        text = block(ast.get("statements"))
+    except _NoMatch:
+        return None
+    for decl in roles:
+        role_decls.append(decl)
+    return text, role_decls
+
+
+def _role_type(declaration: dict[str, Any]) -> str:
+    return (declaration.get("typeDescriptions") or {}).get("typeIdentifier") or ""
+
+
+def _is_address_like(declaration: dict[str, Any]) -> bool:
+    t = _role_type(declaration)
+    return t in ("t_address", "t_address_payable") or t.startswith("t_contract$")
+
+
+ROLE_RULES: dict[str, Any] = {
+    "address": _is_address_like,
+    "uint256": lambda d: _role_type(d) == "t_uint256",
+    "uint32": lambda d: _role_type(d) == "t_uint32",
+    "uint8": lambda d: _role_type(d) == "t_uint8",
+    "bool": lambda d: _role_type(d) == "t_bool",
+    "bytes4": lambda d: _role_type(d) == "t_bytes4",
+    "bytes32": lambda d: _role_type(d) == "t_bytes32",
+    "bytesMemory": lambda d: _role_type(d) == "t_bytes_memory_ptr",
+    "bytes32ArrayMemory": lambda d: _role_type(d) == "t_array$_t_bytes32_$dyn_memory_ptr",
+    "addressOrWordArrayMemory": lambda d: _retype_element(_role_type(d)) is not None,
+}
+
+
+def _match_template(node: dict[str, Any], function: dict[str, Any] | None,
+                    declarations: dict[int, dict[str, Any]], template: str,
+                    roles: Sequence[str]) -> list[dict[str, Any]] | None:
+    """The role declarations of a block whose canonical rendering is
+    `template`, each a function-local declaration satisfying its rule."""
+    if function is None or not _asm_annotations_ok(node):
+        return None
+    rendered = _canonical_yul(node)
+    if rendered is None or rendered[0] != template or len(rendered[1]) != len(roles):
+        return None
+    found = []
+    for decl_id, rule in zip(rendered[1], roles):
+        decl = declarations.get(decl_id)
+        if not _function_local(decl, function) or not ROLE_RULES[rule](decl):
+            return None
+        found.append(decl)
+    if len({d["id"] for d in found}) != len(found):
+        return None
+    return found
+
+
+PANIC_TEMPLATE = "mstore(0,1313373041);mstore(32,@0);revert(28,36)"
+
+
+def match_panic_revert(node, function, declarations):
+    """OpenZeppelin `Panic.panic(uint256 code)`:
+    `mstore(0x00, 0x4e487b71) mstore(0x20, code) revert(0x1c, 0x24)` with
+    `code` a `uint256` local. Meaning: revert with `Panic(code)`."""
+    found = _match_template(node, function, declarations, PANIC_TEMPLATE, ["uint256"])
+    if found is None:
+        return None
+    return {"idiom": "panicRevert", "lean": f"AsmIdiom.panicRevert {lean_string(found[0]['name'])}"}
+
+
+def _optional_return_template(arg_kinds: Sequence[str]) -> str:
+    """SafeERC20 v5.7 `_safeTransfer`/`_safeTransferFrom`/`_safeApprove` body
+    for selector arguments of the given kinds (`address` masked, `uint256`
+    plain); role order: selector, args..., success, token, bubble."""
+    stores = []
+    for i, kind in enumerate(arg_kinds):
+        arg = f"@{i + 1}"
+        stores.append(f"mstore({4 + 32 * i},{'and(' + arg + ',shr(96,not(0)))' if kind == 'address' else arg})")
+    n = len(arg_kinds)
+    success, token, bubble = f"@{n + 1}", f"@{n + 2}", f"@{n + 3}"
+    size = 4 + 32 * n
+    tail = ";mstore(96,0)" if n == 3 else ""
+    return ("let %0 := mload(64);mstore(0,@0);" + ";".join(stores) +
+            f";{success} := call(gas(),{token},0,0,{size},0,32)"
+            f";if iszero(and({success},eq(mload(0),1))) {{"
+            f"if and(iszero({success}),{bubble}) {{returndatacopy(%0,0,returndatasize());revert(%0,returndatasize())}}"
+            f";{success} := and({success},and(iszero(returndatasize()),gt(extcodesize({token}),0)))}}"
+            f";mstore(64,%0){tail}")
+
+
+OPTIONAL_RETURN_SHAPES = (["address", "uint256"], ["address", "address", "uint256"])
+
+
+def match_optional_return_call(node, function, declarations):
+    """OpenZeppelin v5.7 SafeERC20 `_safeTransfer` / `_safeApprove`
+    (`selector, address, uint256`) and `_safeTransferFrom`
+    (`selector, address, address, uint256`): call `token` with the selector
+    and arguments, success iff the call succeeded and either the first
+    returned word (over the scratch word the calldata left in memory) is 1,
+    or nothing was returned and `token` has code; on a failed call with
+    `bubble` set, revert with the callee's returndata."""
+    for kinds in OPTIONAL_RETURN_SHAPES:
+        roles = ["bytes4"] + list(kinds) + ["bool", "address", "bool"]
+        found = _match_template(node, function, declarations,
+                                _optional_return_template(kinds), roles)
+        if found is None:
+            continue
+        names = [lean_string(d["name"]) for d in found]
+        selector, args, (success, token, bubble) = names[0], names[1:-3], names[-3:]
+        return {"idiom": "optionalReturnCall",
+                "lean": f"AsmIdiom.optionalReturnCall {token} {selector} {lean_list(args)} {success} {bubble}"}
+    return None
+
+
+STATICCALL_BOOL_UINT32_TEMPLATE = (
+    "mstore(0,0);mstore(32,0);if staticcall(gas(),@0,add(@1,32),mload(@1),0,64) "
+    "{@2 := mload(0);@3 := mload(32);@3 := mul(@3,iszero(shr(32,@3)))}")
+
+
+def match_staticcall_bool_uint32(node, function, declarations):
+    """OpenZeppelin `AuthorityUtils.canCallWithDelay`: staticcall `target`
+    with the `bytes memory` calldata; on success `flag` is the first returned
+    word (zero-padded to 64 bytes) as a bool and `delay` the second if it
+    fits in 32 bits, else 0; on failure both keep their values."""
+    found = _match_template(node, function, declarations, STATICCALL_BOOL_UINT32_TEMPLATE,
+                            ["address", "bytesMemory", "bool", "uint32"])
+    if found is None:
+        return None
+    t, d, f, de = (lean_string(x["name"]) for x in found)
+    return {"idiom": "staticcallBoolUint32", "lean": f"AsmIdiom.staticcallBoolUint32 {t} {d} {f} {de}"}
+
+
+_RETYPE_ELEMENTS = {"t_address": "(Ty.address false)", "t_uint256": "(Ty.uint 256)",
+                    "t_bytes32": "(Ty.bytesN 32)"}
+
+
+def _retype_element(type_id: str) -> str | None:
+    m = re.fullmatch(r"t_array\$_(t_[a-z0-9]+)_\$dyn_memory_ptr", type_id)
+    if m is None:
+        return None
+    elem = m.group(1)
+    if elem in _RETYPE_ELEMENTS:
+        return _RETYPE_ELEMENTS[elem]
+    n = re.fullmatch(r"t_bytes(\d+)", elem)
+    if n and 1 <= int(n.group(1)) <= 32:
+        return f"(Ty.bytesN {int(n.group(1))})"
+    return None
+
+
+def match_memory_array_retype(node, function, declarations):
+    """OpenZeppelin `EnumerableSet.values` for `AddressSet`/`UintSet`/
+    `Bytes4Set`/`Bytes32Set`: `assembly { result := store }` with `store` a
+    `bytes32[] memory` local and `result` an `address[]`/`uint256[]`/
+    `bytesN[]` memory local, the block followed by `return result;` as the
+    function's last statement (so neither array is used after the alias is
+    made). Meaning: `result` holds `store`'s elements converted to its
+    element type (values a set stored from that type convert back exactly)."""
+    found = _match_template(node, function, declarations, "@0 := @1",
+                            ["addressOrWordArrayMemory", "bytes32ArrayMemory"])
+    if found is None:
+        return None
+    result, store = found
+    element = _retype_element(_role_type(result))
+    if element is None:
+        return None
+    statements = (function.get("body") or {}).get("statements") or []
+    if len(statements) < 2 or statements[-2] is not node:
+        return None
+    last = statements[-1]
+    returned = last.get("expression") if isinstance(last, dict) else None
+    if not (isinstance(last, dict) and last.get("nodeType") == "Return"
+            and isinstance(returned, dict) and returned.get("nodeType") == "Identifier"
+            and returned.get("referencedDeclaration") == result.get("id")):
+        return None
+    return {"idiom": "memoryArrayRetype",
+            "lean": f"AsmIdiom.memoryArrayRetype {lean_string(result['name'])} "
+                    f"{lean_string(store['name'])} {element}"}
+
+
+STATICCALL_UINT8_TEMPLATE = (
+    "mstore(0,@0);@1 := staticcall(gas(),@2,0,4,0,32);"
+    "@1 := and(and(@1,gt(returndatasize(),31)),lt(mload(0),256));@3 := mul(@1,mload(0))")
+
+
+def match_staticcall_uint8(node, function, declarations):
+    """OpenZeppelin v5.7 `SafeERC20.tryGetDecimals`: staticcall `token` with
+    the 4-byte `selector`; `success` iff the call succeeded, returned at least
+    32 bytes and the first word is below 256; `value` is that word if so,
+    else 0."""
+    found = _match_template(node, function, declarations, STATICCALL_UINT8_TEMPLATE,
+                            ["bytes4", "bool", "address", "uint8"])
+    if found is None:
+        return None
+    sel, success, token, value = (lean_string(x["name"]) for x in found)
+    return {"idiom": "staticcallUint8",
+            "lean": f"AsmIdiom.staticcallUint8 {token} {sel} {success} {value}"}
+
+
+TYPED_DATA_HASH_TEMPLATE = (
+    "let %0 := mload(64);mstore(%0,hex:1901);mstore(add(%0,2),@0);"
+    "mstore(add(%0,34),@1);@2 := keccak256(%0,66)")
+
+
+def match_typed_data_hash(node, function, declarations):
+    """OpenZeppelin `MessageHashUtils.toTypedDataHash`: `digest` is the
+    keccak256 of `0x1901 ‖ domainSeparator ‖ structHash` (EIP-712)."""
+    found = _match_template(node, function, declarations, TYPED_DATA_HASH_TEMPLATE,
+                            ["bytes32", "bytes32", "bytes32"])
+    if found is None:
+        return None
+    domain, struct_hash, digest = (lean_string(x["name"]) for x in found)
+    return {"idiom": "typedDataHash",
+            "lean": f"AsmIdiom.typedDataHash {digest} {domain} {struct_hash}"}
+
+
+def match_call_no_output(node, function, declarations):
+    """OpenZeppelin v5.6+ `LowLevelCall.callNoReturn(target, value, data)` /
+    `staticcallNoReturn(target, data)`: a call with no output area whose
+    success flag is the only result."""
+    found = _match_template(node, function, declarations,
+                            "@0 := call(gas(),@1,@2,add(@3,32),mload(@3),0,0)",
+                            ["bool", "address", "uint256", "bytesMemory"])
+    if found is not None:
+        success, target, value, data = (lean_string(x["name"]) for x in found)
+        return {"idiom": "callNoOutput",
+                "lean": f"AsmIdiom.callNoOutput {success} {target} (some {value}) {data}"}
+    found = _match_template(node, function, declarations,
+                            "@0 := staticcall(gas(),@1,add(@2,32),mload(@2),0,0)",
+                            ["bool", "address", "bytesMemory"])
+    if found is not None:
+        success, target, data = (lean_string(x["name"]) for x in found)
+        return {"idiom": "callNoOutput",
+                "lean": f"AsmIdiom.callNoOutput {success} {target} none {data}"}
+    return None
+
+
+def match_return_data_size(node, function, declarations):
+    """`LowLevelCall.returnDataSize`: `size := returndatasize()`."""
+    found = _match_template(node, function, declarations, "@0 := returndatasize()", ["uint256"])
+    if found is None:
+        return None
+    return {"idiom": "returnDataSize", "lean": f"AsmIdiom.returnDataSize {lean_string(found[0]['name'])}"}
+
+
+RETURN_DATA_TEMPLATE = (
+    "@0 := mload(64);mstore(@0,returndatasize());returndatacopy(add(@0,32),0,returndatasize());"
+    "mstore(64,add(@0,add(32,returndatasize())))")
+
+
+def match_return_data_copy(node, function, declarations):
+    """`LowLevelCall.returnData`: a fresh `bytes memory` holding the
+    returndata of the last call."""
+    found = _match_template(node, function, declarations, RETURN_DATA_TEMPLATE, ["bytesMemory"])
+    if found is None:
+        return None
+    return {"idiom": "returnDataCopy", "lean": f"AsmIdiom.returnDataCopy {lean_string(found[0]['name'])}"}
+
+
+def match_bubble_return_data(node, function, declarations):
+    """`LowLevelCall.bubbleRevert()` (revert with the last call's returndata)
+    and `bubbleRevert(bytes memory returndata)` (revert with those bytes)."""
+    found = _match_template(node, function, declarations,
+                            "let %0 := mload(64);returndatacopy(%0,0,returndatasize());revert(%0,returndatasize())",
+                            [])
+    if found is not None:
+        return {"idiom": "bubbleReturnData", "lean": "AsmIdiom.bubbleReturnData"}
+    return None
+
+
+def match_revert_bytes(node, function, declarations):
+    """`LowLevelCall.bubbleRevert(bytes memory returndata)`:
+    `revert(add(returndata, 0x20), mload(returndata))`, revert with exactly
+    the bytes of a `bytes memory` local."""
+    found = _match_template(node, function, declarations, "revert(add(@0,32),mload(@0))", ["bytesMemory"])
+    if found is None:
+        return None
+    return {"idiom": "revertBytes", "lean": f"AsmIdiom.revertBytes {lean_string(found[0]['name'])}"}
+
+
 # The closed idiom registry: name -> structural matcher. A matcher returns the
 # `AssemblyIdiom` payload (its `idiom` field equal to the registry key) or None.
 ASSEMBLY_IDIOMS: dict[str, Any] = {
     "storageSlotBind": match_storage_slot_bind,
+    "pureYul": match_pure_yul,
+    "storageSlotBindVar": match_storage_slot_bind_var,
+    "panicRevert": match_panic_revert,
+    "optionalReturnCall": match_optional_return_call,
+    "staticcallBoolUint32": match_staticcall_bool_uint32,
+    "memoryArrayRetype": match_memory_array_retype,
+    "staticcallUint8": match_staticcall_uint8,
+    "typedDataHash": match_typed_data_hash,
+    "transientYul": match_transient_yul,
+    "callNoOutput": match_call_no_output,
+    "returnDataSize": match_return_data_size,
+    "returnDataCopy": match_return_data_copy,
+    "bubbleReturnData": match_bubble_return_data,
+    "revertBytes": match_revert_bytes,
 }
 
 
@@ -603,6 +1368,12 @@ def asm_idiom_stmt(node: dict[str, Any]) -> str:
         if not isinstance(target, str) or not isinstance(slot, str) or not slot.isdigit():
             fail("malformed storageSlotBind assembly idiom")
         return f"Stmt.asmIdiom (AsmIdiom.storageSlotBind {lean_string(target)} {slot})"
+    if idiom in ASSEMBLY_IDIOMS:
+        term = node.get("lean")
+        if not isinstance(term, str) or not (term == f"AsmIdiom.{idiom}"
+                                             or term.startswith(f"AsmIdiom.{idiom} ")):
+            fail(f"malformed {idiom} assembly idiom")
+        return f"Stmt.asmIdiom ({term})"
     fail(f"unknown assembly idiom {idiom!r}")
 
 
@@ -611,7 +1382,9 @@ def _declarations_by_id(ast: Any) -> dict[int, dict[str, Any]]:
 
     def go(item: Any) -> None:
         if isinstance(item, dict):
-            if item.get("nodeType") == "VariableDeclaration" and isinstance(item.get("id"), int):
+            if item.get("nodeType") in ("VariableDeclaration", "UserDefinedValueTypeDefinition",
+                                        "ContractDefinition") \
+                    and isinstance(item.get("id"), int):
                 found[item["id"]] = item
             for child in item.values():
                 go(child)
@@ -650,6 +1423,234 @@ def apply_assembly_idioms(ast: dict[str, Any]) -> dict[str, Any]:
                 go(child, function)
 
     go(ast, None)
+    return ast
+
+
+# ---------------------------------------------------------------------------
+# Entry-point closure pruning (opt-in: `--prune-unreachable`, `--drop-function`)
+#
+# A flattened source carries every library and base it imports, most of which
+# the selected contract never reaches (proxy helpers, unused library
+# functions, ...). With `--prune-unreachable` the importer keeps only the
+# declarations reachable from the selected contract's entry points; with
+# `--drop-function NAME` (repeatable) the selected contract's public/external
+# functions called NAME are removed first, so code reachable only from them
+# goes too. Nothing is ever rewritten: a declaration is kept verbatim or
+# removed whole, so the kept code is checked exactly as before. See
+# `docs/entry-point-pruning.md`.
+# ---------------------------------------------------------------------------
+
+_CALLABLE_NODE_TYPES = ("FunctionDefinition", "ModifierDefinition")
+
+
+def _index_ast(ast: dict[str, Any]) -> tuple[dict[int, dict[str, Any]], dict[int, int]]:
+    """Declarations by id, and the id of the ContractDefinition enclosing each
+    declaration (absent for file-level declarations)."""
+    by_id: dict[int, dict[str, Any]] = {}
+    owner: dict[int, int] = {}
+
+    def go(item: Any, contract_id: int | None) -> None:
+        if isinstance(item, dict):
+            node_id = item.get("id")
+            if isinstance(node_id, int) and "nodeType" in item:
+                by_id[node_id] = item
+                if contract_id is not None:
+                    owner[node_id] = contract_id
+            if item.get("nodeType") == "ContractDefinition" and isinstance(node_id, int):
+                contract_id = node_id
+            for child in item.values():
+                go(child, contract_id)
+        elif isinstance(item, list):
+            for child in item:
+                go(child, contract_id)
+
+    go(ast, None)
+    return by_id, owner
+
+
+def _referenced_ids(item: Any) -> set[int]:
+    """Every declaration id a node mentions: `referencedDeclaration` (identifiers,
+    member accesses, identifier paths, user-defined type names) and the
+    operator `function` of a user-defined operator."""
+    found: set[int] = set()
+
+    def go(node: Any) -> None:
+        if isinstance(node, dict):
+            ref = node.get("referencedDeclaration")
+            if isinstance(ref, int):
+                found.add(ref)
+            if node.get("nodeType") in ("BinaryOperation", "UnaryOperation"):
+                fn = node.get("function")
+                if isinstance(fn, int):
+                    found.add(fn)
+            for child in node.values():
+                go(child)
+        elif isinstance(node, list):
+            for child in node:
+                go(child)
+
+    go(item)
+    return found
+
+
+def prune_unreachable(ast: dict[str, Any], contract_name: str,
+                      drop_functions: Sequence[str] = (),
+                      why: dict[int, Any] | None = None) -> dict[str, Any]:
+    """Remove (in place) every function and modifier, and every contract,
+    library or interface, that the selected contract cannot reach.
+
+    Roots: the selected contract's linearization `L` — every function of `L`
+    that is public, external, a constructor, receive or fallback (except the
+    public/external functions named in `drop_functions`), every state variable
+    and base-constructor specifier of `L`, and every `using` directive.
+    Closure: any declaration a kept node references; for a kept function or
+    modifier of `L`, every override of it in `L` (virtual dispatch) and every
+    function or modifier it overrides (so `override` still resolves); a
+    referenced declaration keeps the contract that declares it. A kept
+    contract outside `L` that is neither a library nor an interface is kept
+    whole (its own entry points and bases), as are interfaces. Library
+    functions and functions of `L` that are not reached are removed.
+
+    `why`, when given, receives for each kept declaration id the id of the
+    node that first reached it (a debugging aid)."""
+    by_id, owner = _index_ast(ast)
+    contract = find_contract(ast, contract_name)
+    lin = [cid for cid in contract.get("linearizedBaseContracts") or [] if cid in by_id]
+    lin_set = set(lin)
+    drop = set(drop_functions)
+    for name in drop:
+        if not any(node.get("nodeType") == "FunctionDefinition" and node.get("name") == name
+                   and node.get("visibility") in ("public", "external")
+                   for cid in lin for node in by_id[cid].get("nodes", [])):
+            fail(f"--drop-function {name!r}: no public/external function of that name in "
+                 f"the linearization of {contract_name!r}")
+
+    def is_dropped(node: dict[str, Any]) -> bool:
+        return (node.get("nodeType") == "FunctionDefinition" and owner.get(node.get("id")) in lin_set
+                and node.get("name") in drop and node.get("visibility") in ("public", "external")
+                and node.get("implemented") is not False)
+
+    # The declarations a dropped function implements (its `baseFunctions`
+    # closure) that have no body: removed with it unless something kept
+    # mentions them, so the contract does not become abstract.
+    dropped_bases: set[int] = set()
+    pending = [n.get("id") for n in by_id.values() if is_dropped(n)]
+    while pending:
+        current_id = pending.pop()
+        for base in by_id.get(current_id, {}).get("baseFunctions") or []:
+            if isinstance(base, int) and base not in dropped_bases:
+                dropped_bases.add(base)
+                pending.append(base)
+    dropped_bases = {i for i in dropped_bases if by_id.get(i, {}).get("implemented") is False}
+
+    # overrides inside L: base id -> overriding ids (transitive via repeated passes)
+    overriders: dict[int, set[int]] = {}
+    for cid in lin:
+        for node in by_id[cid].get("nodes", []):
+            if node.get("nodeType") in _CALLABLE_NODE_TYPES:
+                for base in (node.get("baseFunctions") or []) + (node.get("baseModifiers") or []):
+                    if isinstance(base, int):
+                        overriders.setdefault(base, set()).add(node["id"])
+
+    kept_decls: set[int] = set()
+    kept_contracts: set[int] = set(lin)
+    whole_contracts: set[int] = set()
+    work: list[Any] = []
+
+    current: list[Any] = [None]
+
+    def keep_decl(decl_id: int) -> None:
+        node = by_id.get(decl_id)
+        if node is None or decl_id in kept_decls or is_dropped(node):
+            return
+        kept_decls.add(decl_id)
+        if why is not None:
+            why[decl_id] = current[0]
+        if node.get("nodeType") == "ContractDefinition":
+            keep_contract(decl_id)
+            return
+        work.append(node)
+        cid = owner.get(decl_id)
+        if cid is not None:
+            keep_contract(cid)
+        if node.get("nodeType") in _CALLABLE_NODE_TYPES:
+            for base in (node.get("baseFunctions") or []) + (node.get("baseModifiers") or []):
+                if isinstance(base, int):
+                    keep_decl(base)
+            for sub in overriders.get(decl_id, ()):
+                keep_decl(sub)
+
+    def keep_contract(cid: int) -> None:
+        node = by_id.get(cid)
+        if node is None or node.get("nodeType") != "ContractDefinition":
+            return
+        new = cid not in kept_contracts
+        kept_contracts.add(cid)
+        whole = cid not in lin_set and node.get("contractKind") != "library"
+        if whole and cid not in whole_contracts:
+            whole_contracts.add(cid)
+            for base in node.get("linearizedBaseContracts") or []:
+                if base != cid:
+                    keep_contract(base)
+                    if by_id.get(base, {}).get("contractKind") != "library":
+                        whole_contracts.add(base)
+                        for item in by_id.get(base, {}).get("nodes", []):
+                            if isinstance(item.get("id"), int):
+                                keep_decl(item["id"])
+            for item in node.get("nodes", []):
+                if isinstance(item.get("id"), int):
+                    keep_decl(item["id"])
+        if new:
+            # Contract-level directives and base specifiers are always kept.
+            for item in node.get("nodes", []):
+                if item.get("nodeType") == "UsingForDirective":
+                    work.append(item)
+            work.extend(node.get("baseContracts") or [])
+
+    for cid in lin:
+        node = by_id[cid]
+        work.extend(node.get("baseContracts") or [])
+        for item in node.get("nodes", []):
+            node_type = item.get("nodeType")
+            if node_type == "FunctionDefinition":
+                if item.get("id") in dropped_bases:
+                    continue
+                if (item.get("visibility") in ("public", "external")
+                        or item.get("kind") in ("constructor", "receive", "fallback")):
+                    keep_decl(item["id"])
+            elif node_type in ("VariableDeclaration", "UsingForDirective"):
+                if isinstance(item.get("id"), int):
+                    keep_decl(item["id"])
+    for item in ast.get("nodes", []):
+        if item.get("nodeType") == "UsingForDirective":
+            work.append(item)
+
+    while work:
+        node = work.pop()
+        current[0] = node.get("id")
+        for ref in _referenced_ids(node):
+            keep_decl(ref)
+
+    def keep_member(item: dict[str, Any], cid: int) -> bool:
+        if item.get("nodeType") not in _CALLABLE_NODE_TYPES:
+            return True
+        if item.get("id") in dropped_bases and item.get("id") not in kept_decls:
+            return False
+        if cid in whole_contracts or by_id[cid].get("contractKind") == "interface":
+            return True
+        return item.get("id") in kept_decls
+
+    nodes = []
+    for item in ast.get("nodes", []):
+        node_type = item.get("nodeType")
+        if node_type == "ContractDefinition":
+            if item["id"] not in kept_contracts:
+                continue
+            item["nodes"] = [m for m in item.get("nodes", []) if keep_member(m, item["id"])]
+        elif node_type == "FunctionDefinition" and item.get("id") not in kept_decls:
+            continue
+        nodes.append(item)
+    ast["nodes"] = nodes
     return ast
 
 
@@ -2449,6 +3450,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--body-only", action="store_true")
     parser.add_argument(
+        "--prune-unreachable",
+        action="store_true",
+        help="keep only the declarations reachable from the selected contract's "
+             "entry points (docs/entry-point-pruning.md)",
+    )
+    parser.add_argument(
+        "--drop-function",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --prune-unreachable: drop the selected contract's public/external "
+             "functions NAME (repeatable), and code reachable only from them",
+    )
+    parser.add_argument(
         "--audit-coverage",
         action="store_true",
         help="print JSON coverage for solc AST node kinds and child fields instead of Lean",
@@ -2476,6 +3491,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if not isinstance(args.contract, str):
             fail("--contract is required unless --audit-coverage is used")
+        if args.drop_function and not args.prune_unreachable:
+            fail("--drop-function requires --prune-unreachable")
+        if args.prune_unreachable:
+            prune_unreachable(ast, args.contract, args.drop_function)
         print(
             render_module(
                 ast,

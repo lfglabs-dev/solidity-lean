@@ -1,4 +1,5 @@
 import SolidCore.Solidity.Interface.ContractMetadata
+import SolidCore.Solidity.AsmIdiomExpand
 
 namespace SolidCore
 namespace Solidity
@@ -3065,6 +3066,36 @@ def ContractDecl.directFunctionSigsQualifiedLocalTypes
   (ContractDecl.directFunctionSigs decl).map
     (FunctionSig.qualifyLocalUserTypes decl.name localTypeNames)
 
+/-- The contracts whose struct/enum/UDVT names are visible unqualified inside
+    `decl`: `decl` itself, then its bases in C3 order (most-derived first).
+    An inherited type name is in the derived contract's scope, so `M` inside
+    `contract T is I` names `I.M` when `I` declares it. -/
+def ContractDecl.typeScopeOrder (types : TypeContext)
+    (decl : Solidity.ContractDecl) : List Solidity.ContractDecl :=
+  match Solidity.Executable.ContractDecl.dispatchOrder?
+      (types.contractDecls.map Prod.snd) decl with
+  | some order => order
+  | none => [decl]
+
+/-- Qualify every unqualified user type of `sig` with the contract that
+    declares it in `decl`'s type scope (own types first, then inherited ones
+    in linearization order), so a signature written with an inherited short
+    name (`g(M)` in `T is I`) and the base's own signature (`g(I.M)`) are the
+    same signature. -/
+def FunctionSig.qualifyScopeUserTypes (scope : List Solidity.ContractDecl)
+    (sig : FunctionSig) : FunctionSig :=
+  scope.foldl
+    (fun sig contract =>
+      FunctionSig.qualifyLocalUserTypes contract.name
+        (ContractDecl.localTypeNames contract) sig)
+    sig
+
+def ContractDecl.directFunctionSigsQualifiedScopeTypes (types : TypeContext)
+    (decl : Solidity.ContractDecl) : List FunctionSig :=
+  let scope := ContractDecl.typeScopeOrder types decl
+  (ContractDecl.directFunctionSigs decl).map
+    (FunctionSig.qualifyScopeUserTypes scope)
+
 def CheckEnv.localTypeQualifierContract? (env : CheckEnv)
     (structPath : Path) : Option Name :=
   match structPath.segments with
@@ -3171,23 +3202,21 @@ def StateVarDecl.publicGetterFunctionSig?
 def ContractDecl.directPublicGetterSigs
     (types : TypeContext) (decl : Solidity.ContractDecl) :
     List FunctionSig :=
-  let localTypeNames := ContractDecl.localTypeNames decl
+  let scope := ContractDecl.typeScopeOrder types decl
   decl.items.filterMap
     (fun item =>
       match item with
       | Solidity.ContractItem.stateVar stateVar =>
           match StateVarDecl.publicGetterFunctionSig? types stateVar with
           | some sig =>
-              some
-                (FunctionSig.qualifyLocalUserTypes
-                  decl.name localTypeNames sig)
+              some (FunctionSig.qualifyScopeUserTypes scope sig)
           | none => none
       | _ => none)
 
 def ContractDecl.directExternalFunctionSigs
     (types : TypeContext) (decl : Solidity.ContractDecl) :
     List FunctionSig :=
-  ContractDecl.directFunctionSigsQualifiedLocalTypes decl ++
+  ContractDecl.directFunctionSigsQualifiedScopeTypes types decl ++
     ContractDecl.directPublicGetterSigs types decl
 
 def ContractDecl.directModifierDecls
@@ -3259,19 +3288,19 @@ def ContractDecl.externalFunctionSigsFromOrder (types : TypeContext)
     (order : List Solidity.ContractDecl) : List FunctionSig :=
   ContractDecl.externalFunctionSigsFromOrderFrom types [] order
 
-def ContractDecl.nonPrivateFunctionSigsFromOrderFrom
+def ContractDecl.nonPrivateFunctionSigsFromOrderFrom (types : TypeContext)
     (sigs : List FunctionSig) :
     List Solidity.ContractDecl -> List FunctionSig
   | [] => sigs
   | decl :: rest =>
-      ContractDecl.nonPrivateFunctionSigsFromOrderFrom
+      ContractDecl.nonPrivateFunctionSigsFromOrderFrom types
         (FunctionSigs.addNonPrivateAllIfNewSignature sigs
-          (ContractDecl.directFunctionSigsQualifiedLocalTypes decl))
+          (ContractDecl.directFunctionSigsQualifiedScopeTypes types decl))
         rest
 
-def ContractDecl.nonPrivateFunctionSigsFromOrder
+def ContractDecl.nonPrivateFunctionSigsFromOrder (types : TypeContext)
     (order : List Solidity.ContractDecl) : List FunctionSig :=
-  ContractDecl.nonPrivateFunctionSigsFromOrderFrom [] order
+  ContractDecl.nonPrivateFunctionSigsFromOrderFrom types [] order
 
 def TypeContext.lookupContractExternalFunctionSigs?
     (types : TypeContext) (path : Path) : Option (List FunctionSig) := do
@@ -3302,7 +3331,7 @@ def TypeContext.resolveInternalFunctionValueMember?
   match types.lookupContractDecl? path with
   | some decl =>
       let sigs :=
-        (ContractDecl.directFunctionSigsQualifiedLocalTypes decl).filter
+        (ContractDecl.directFunctionSigsQualifiedScopeTypes types decl).filter
           FunctionSig.nonPrivate
       match FunctionSigs.resolveInternalFunctionValueByName sigs member with
       | Except.ok sig =>
@@ -4696,7 +4725,7 @@ def CheckEnv.resolveExplicitBaseMemberFunctionChecked
     | none => Except.error (TypeError.unknownType path)
   FunctionSigs.resolveChecked env.types
     (FunctionSigs.nonPrivate
-      (ContractDecl.directFunctionSigsQualifiedLocalTypes baseDecl))
+      (ContractDecl.directFunctionSigsQualifiedScopeTypes env.types baseDecl))
     member args
 
 def literalTy? : Solidity.Literal -> Option Ty
@@ -9945,6 +9974,13 @@ def exprIsCompileTimeConstantCallTarget
       member == "wrap" || member == "unwrap"
   | _ => false
 
+/-- `E.selector` on a bare event or error name is a compile-time constant
+    (solc marks the member pure). -/
+def CheckEnv.isEventOrErrorName (env : CheckEnv) (name : Name) : Bool :=
+  !env.isConstantName name && !(env.vars.any (fun entry => entry.fst == name)) &&
+    (env.events.any (fun sig => sig.name == name) ||
+      env.errors.any (fun sig => sig.name == name))
+
 mutual
 
 def exprIsCompileTimeConstant (env : CheckEnv) :
@@ -9954,6 +9990,19 @@ def exprIsCompileTimeConstant (env : CheckEnv) :
   | Solidity.Expr.typeName _ => true
   | Solidity.Expr.member
       (Solidity.Expr.typeName _) _ => true
+  -- `.selector` of a function member is a compile-time constant (solc marks
+  -- it pure) when the receiver is `this` (`this.f.selector`) or is itself
+  -- compile-time constant (`I.f.selector`, `I(address(1)).f.selector`); a
+  -- function-typed variable (`fp.selector`) or a runtime receiver
+  -- (`I(address(this)).f.selector`) is not. `E.selector` of a bare event or
+  -- error name is constant too (qualified `C.E.selector` already is, through
+  -- the type-name arm).
+  | Solidity.Expr.member
+      (Solidity.Expr.member (Solidity.Expr.ident "this") _) "selector" => true
+  | Solidity.Expr.member (Solidity.Expr.member base _) "selector" =>
+      exprIsCompileTimeConstant env base
+  | Solidity.Expr.member (Solidity.Expr.ident name) "selector" =>
+      env.isEventOrErrorName name
   | Solidity.Expr.member _ _ => false
   | Solidity.Expr.index base index =>
       exprIsCompileTimeConstant env base &&
@@ -10967,6 +11016,51 @@ def checkAsmIdiom (env : CheckEnv) :
         | _ => false
       require isStruct (TypeError.unsupported
         "assembly idiom: slot target is not a struct storage pointer")
+  | Solidity.AsmIdiom.storageSlotBindVar target slotVar => do
+      require (env.isLocalStorageRef target &&
+          env.lookupLocalDataLocation? target ==
+            some Solidity.DataLocation.storage)
+        (TypeError.unsupported
+          "assembly idiom: slot target is not a local storage pointer")
+      let isStruct :=
+        match env.lookupVar? target with
+        | some (Solidity.Ty.user path) => (env.types.lookupStruct? path).isSome
+        | some (Solidity.Ty.struct _ _) => true
+        | _ => false
+      require isStruct (TypeError.unsupported
+        "assembly idiom: slot target is not a struct storage pointer")
+      let slotIsWord :=
+        match env.lookupVar? slotVar with
+        | some (Solidity.Ty.bytesN 32) => true
+        | some (Solidity.Ty.uint 256) => true
+        | _ => false
+      require (slotIsWord && !env.isLocalStorageRef slotVar)
+        (TypeError.unsupported
+          "assembly idiom: slot value is not a bytes32/uint256 local")
+  | Solidity.AsmIdiom.transientStore slot value => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? value == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient store operands are not uint256 locals")
+  | Solidity.AsmIdiom.transientLoad target slot => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient load operands are not uint256 locals")
+  | Solidity.AsmIdiom.returnDataSize target => do
+      require (env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported "assembly idiom: returndata size target is not a uint256 local")
+  | Solidity.AsmIdiom.returnDataCopy target => do
+      require (env.lookupVar? target == some Solidity.Ty.bytes &&
+          env.lookupLocalDataLocation? target == some Solidity.DataLocation.memory)
+        (TypeError.unsupported "assembly idiom: returndata target is not a bytes memory local")
+  | Solidity.AsmIdiom.revertBytes payload => do
+      require (env.lookupVar? payload == some Solidity.Ty.bytes &&
+          env.lookupLocalDataLocation? payload == some Solidity.DataLocation.memory)
+        (TypeError.unsupported
+          "assembly idiom: revert payload is not a bytes memory local")
+  | _ => Except.error (TypeError.unsupported
+      "assembly idiom: not expanded (malformed idiom payload)")
 
 def _root_.SolidCore.Solidity.Stmt.isBareVarDecl : Solidity.Stmt -> Bool
   | Solidity.Stmt.varDecl _ _ => true
@@ -11597,6 +11691,46 @@ def checkNoInheritedSiblingIdentifierClashes
           "inherited identifier already declared")
       checkNoInheritedSiblingIdentifierClashes funcNames eventNames rest
 
+/-- Names of inherited functions that are IMPLEMENTED by a public state
+    variable of a more-derived base (`interface I { function X() external
+    view returns (uint); } abstract contract B is I { uint public constant X
+    = 5; }`): solc's getter overrides the function, so in a contract deriving
+    from `B` the function is not a second visible declaration named `X`. A name
+    qualifies only when EVERY inherited contract declaring a function of that
+    name is a strict base of some inherited contract declaring the public
+    state variable; the override itself (signature, `override`, mutability) is
+    checked by the override machinery when `B` is checked. -/
+def ContractDecls.getterImplementedFunctionNames
+    (allContracts inheritedContracts : List Solidity.ContractDecl) : List Name :=
+  let strictBases := fun (decl : Solidity.ContractDecl) =>
+    match Solidity.Executable.ContractDecl.dispatchOrder? allContracts decl with
+    | some order => (order.drop 1).map Solidity.ContractDecl.name
+    | none => []
+  let publicStateVarNames := fun (decl : Solidity.ContractDecl) =>
+    decl.items.filterMap
+      (fun item =>
+        match item with
+        | Solidity.ContractItem.stateVar sv =>
+            if sv.visibility == some Solidity.Visibility.public_ then some sv.name
+            else none
+        | _ => none)
+  let functionNames := fun (decl : Solidity.ContractDecl) =>
+    (ContractDecl.directFunctionSigs decl).filterMap
+      (fun sig =>
+        if sig.visibility == some Solidity.Visibility.private_ then none
+        else some sig.name)
+  let getterHolders := fun (name : Name) =>
+    inheritedContracts.filter (fun decl => (publicStateVarNames decl).contains name)
+  let candidates :=
+    inheritedContracts.flatMap publicStateVarNames
+  candidates.filter (fun name =>
+    let declaring :=
+      inheritedContracts.filter (fun decl => (functionNames decl).contains name)
+    !declaring.isEmpty &&
+      declaring.all (fun fnDecl =>
+        (getterHolders name).any (fun holder =>
+          (strictBases holder).contains fnDecl.name)))
+
 structure OverrideMember where
   origin : Path
   originKind : Solidity.ContractKind
@@ -11865,13 +11999,32 @@ def ContractItem.overrideMember? (types : TypeContext)
         contractName localTypeNames origin originKind decl
   | _ => none
 
+/-- Qualify unqualified user types of `tys` through a type scope (see
+    `ContractDecl.typeScopeOrder`). -/
+def Tys.qualifyScopeUserTypes (scope : List Solidity.ContractDecl)
+    (tys : List Ty) : List Ty :=
+  scope.foldl
+    (fun tys contract =>
+      Tys.qualifyLocalUserTypes contract.name
+        (ContractDecl.localTypeNames contract) tys)
+    tys
+
 def ContractDecl.overrideMembers (types : TypeContext)
     (decl : Solidity.ContractDecl) : List OverrideMember :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
-  decl.items.filterMap
+  -- Inherited type names are in `decl`'s scope too (`g(M)` in `I is IA`
+  -- names `IA.M`): qualify through the whole type scope, so the member's key
+  -- matches an implementation written with the same short name in a derived
+  -- contract (qualified the same way) or with the qualified name.
+  let scope := ContractDecl.typeScopeOrder types decl
+  (decl.items.filterMap
     (ContractItem.overrideMember? types decl.name localTypeNames
-      origin decl.kind)
+      origin decl.kind)).map
+    (fun member =>
+      { member with
+        params := Tys.qualifyScopeUserTypes scope member.params
+        returns := Tys.qualifyScopeUserTypes scope member.returns })
 
 /-- A (name, parameter-types, isPrivate) collision key for every function and
 public-state-variable getter declared directly in `decl`. Unlike `overrideMembers`,
@@ -11882,20 +12035,20 @@ def ContractDecl.collisionKeys (types : TypeContext)
     (decl : Solidity.ContractDecl) : List (Name × List Ty × Bool) :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
+  let scope := ContractDecl.typeScopeOrder types decl
   decl.items.filterMap fun item =>
     match item with
     | Solidity.ContractItem.function fn =>
         match fn.kind, fn.name with
         | Solidity.FunctionKind.function, some name =>
             some (name,
-              Tys.qualifyLocalUserTypes decl.name localTypeNames
-                (Parameters.tys fn.params),
+              Tys.qualifyScopeUserTypes scope (Parameters.tys fn.params),
               fn.visibility == some Solidity.Visibility.private_)
         | _, _ => none
     | Solidity.ContractItem.stateVar sv =>
         (StateVarDecl.publicGetterOverrideMember? types decl.name localTypeNames
           origin decl.kind sv).map
-          (fun m => (m.name, m.params, false))
+          (fun m => (m.name, Tys.qualifyScopeUserTypes scope m.params, false))
     | _ => none
 
 /-- solc's `OverrideChecker` requires an explicit `override` specifier (and a
@@ -11944,7 +12097,13 @@ def ContractDecl.ambiguityMembers (types : TypeContext)
     (decl : Solidity.ContractDecl) : List OverrideMember :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
-  decl.items.filterMap fun item =>
+  -- Same type-scope qualification as `ContractDecl.overrideMembers`.
+  let scope := ContractDecl.typeScopeOrder types decl
+  let qualify := fun (member : OverrideMember) =>
+    { member with
+      params := Tys.qualifyScopeUserTypes scope member.params
+      returns := Tys.qualifyScopeUserTypes scope member.returns }
+  (decl.items.filterMap fun item =>
     match item with
     | Solidity.ContractItem.function fn =>
         (match fn.kind, fn.name, fn.visibility with
@@ -11961,7 +12120,7 @@ def ContractDecl.ambiguityMembers (types : TypeContext)
                decl.kind fn)
     | _ =>
         ContractItem.overrideMember? types decl.name localTypeNames origin
-          decl.kind item
+          decl.kind item).map qualify
 
 /-- solc `OverrideChecker::inheritedFunctions` (OverrideChecker.cpp:925-951):
 for each DIRECT base, the base's own members (including private functions and
@@ -13585,6 +13744,13 @@ def Stmt.pointerReturnFlowFuel :
   | _ + 1, _, _, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
       { normal? := some (assigned.add target) }
+  | _ + 1, _, _, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBindVar target _) =>
+      { normal? := some (assigned.add target) }
+  -- Every other idiom is expanded before checking; a leftover one assigns
+  -- no storage pointer.
+  | _ + 1, _, _, _, assigned, Solidity.Stmt.asmIdiom _ =>
+      { normal? := some assigned }
   | fuel + 1, env, requirements, placeholder, assigned,
       Solidity.Stmt.modifierPlaceholder =>
       match placeholder with
@@ -14032,6 +14198,11 @@ def Stmt.pointerLocalFlowFuel :
   | _ + 1, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
       { normal? := some (assigned.add target) }
+  | _ + 1, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBindVar target _) =>
+      { normal? := some (assigned.add target) }
+  | _ + 1, _, assigned, Solidity.Stmt.asmIdiom _ =>
+      { normal? := some assigned }
   | _ + 1, _, assigned, Solidity.Stmt.modifierPlaceholder =>
       { normal? := some assigned }
 
@@ -15107,7 +15278,8 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
   let localTypeNames := ContractDecl.localTypeNames contract
   let functionSigs :=
     (FunctionDecls.signatures functions).map
-      (FunctionSig.qualifyLocalUserTypes contract.name localTypeNames)
+      (FunctionSig.qualifyScopeUserTypes
+        (ContractDecl.typeScopeOrder sourceTypes contract))
   FunctionSigs.ensureNoDuplicateSignatures functionSigs
   -- BUG#6: library overloads collide on the library-QUALIFIED signature.
   FunctionSigs.ensureNoDuplicateAbiSignaturesForKind contractTypes
@@ -15219,7 +15391,7 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
     EventSigs.withoutNamesOf (eventSigs ++ inheritedEventSigs)
       sourceEvents
   let inheritedFunctionSigs :=
-    ContractDecl.nonPrivateFunctionSigsFromOrder inheritedContracts
+    ContractDecl.nonPrivateFunctionSigsFromOrder contractTypes inheritedContracts
   let visibleFunctionSigs :=
     FunctionSigs.addNonPrivateAllIfNewSignature
       functionSigs inheritedFunctionSigs
@@ -15294,7 +15466,13 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
   -- may not coincide with an event name. Names come from `ancestorPaths` /
   -- `inheritedContracts` (the C3 linearization, each base once), so a single
   -- declaration reached via multiple diamond paths appears once and is safe.
-  let inheritedClashFuncNames := inheritedFunctionSigs.map (·.name)
+  -- A function implemented by an inherited public state variable (its getter
+  -- overrides it) is not a separate visible declaration.
+  let getterImplementedNames :=
+    ContractDecls.getterImplementedFunctionNames allContracts inheritedContracts
+  let inheritedClashFuncNames :=
+    (inheritedFunctionSigs.map (·.name)).filter
+      (fun name => !getterImplementedNames.contains name)
   let inheritedNonOverloadableNames :=
     inheritedStateVarNames ++ inheritedNonEventTypeNames
   checkNoInheritedSiblingIdentifierClashes
@@ -15969,8 +16147,12 @@ def SourceItems.hasUnresolvedImport :
         SourceItems.hasUnresolvedImport rest
 
 def SourceUnit.checkWithEvmVersion (evmVersion : EvmVersion)
-    (source : Solidity.SourceUnit) :
+    (written : Solidity.SourceUnit) :
     Except TypeError CheckedSourceUnit := do
+  -- Expandable inline-assembly idioms become their Solidity meaning first
+  -- (`AsmIdiomExpand.lean`, `docs/assembly-idioms.md`); everything below,
+  -- and the returned checked source, sees the expansion.
+  let source := Solidity.SourceUnit.expandAsmIdioms written
   require (!SourceItems.hasUnresolvedImport source.items)
     (TypeError.unsupported "source import resolution")
   SourceItems.checkPragmas source.items

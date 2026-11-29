@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/openzeppelin-safe-erc20-calls/out"
+cache_path = "../../.foundry-suites/openzeppelin-safe-erc20-calls/cache"
+evm_version = "cancun"

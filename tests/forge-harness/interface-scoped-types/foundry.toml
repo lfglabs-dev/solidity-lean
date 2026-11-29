@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/interface-scoped-types/out"
+cache_path = "../../.foundry-suites/interface-scoped-types/cache"
+evm_version = "cancun"

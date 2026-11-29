@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/constant-selector-packing/out"
+cache_path = "../../.foundry-suites/constant-selector-packing/cache"
+evm_version = "cancun"

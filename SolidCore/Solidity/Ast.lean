@@ -268,6 +268,82 @@ inductive TupleItem where
 
 end
 
+/-- How a memory-free Yul block (`AsmIdiom.pureYul`) sees a Solidity
+    value-typed variable on the Yul stack: `uintN` zero-extended, `intN`
+    sign-extended, `bool` as 0/1, `address` in the low 160 bits, `bytesN`
+    left-aligned. -/
+inductive YulWordView where
+  | uint
+  | int
+  | bool
+  | address
+  | fixedBytes
+  /-- A user-defined value type (its canonical name's segments), read
+      through its underlying type. -/
+  | udvt : List Name -> YulWordView -> YulWordView
+  deriving Repr, BEq
+
+/-- How a Yul word is stored back into a Solidity variable by a memory-free
+    Yul block. Only targets that hold every word a block may assign are
+    allowed: `uint256`, `int256`, `bytes32`, and `bool` (the importer admits a
+    `bool` target only for an expression whose value is always 0 or 1). -/
+inductive YulTarget where
+  | uint256
+  | int256
+  | bytes32
+  | bool
+  /-- Only for a word read with `tload` (`AsmIdiom.transientYul`): stored as
+      `address(uint160(word))`. -/
+  | address
+  deriving Repr, BEq
+
+/-- The Yul builtins of the memory-free subset (`docs/assembly-idioms.md`):
+    pure 256-bit word functions with no memory, storage, call or environment
+    effect. -/
+inductive YulBuiltin where
+  | add
+  | sub
+  | mul
+  | div
+  | mod
+  | addmod
+  | mulmod
+  | lt
+  | gt
+  | eq
+  | iszero
+  | and
+  | or
+  | xor
+  | not
+  | shl
+  | shr
+  deriving Repr, BEq
+
+/-- A Yul expression of the memory-free subset: a number literal, a Yul
+    local (numbered by declaration order inside the block), a Solidity
+    variable read through its `YulWordView`, or a builtin call. -/
+inductive YulExpr where
+  | lit : Word -> YulExpr
+  | var : Nat -> YulExpr
+  | ext : Name -> YulWordView -> YulExpr
+  | call : YulBuiltin -> List YulExpr -> YulExpr
+  deriving Repr, BEq
+
+/-- A Yul statement of the memory-free subset. -/
+inductive YulStmt where
+  | letVar : Nat -> Option YulExpr -> YulStmt
+  | assignVar : Nat -> YulExpr -> YulStmt
+  | assignExt : Name -> YulTarget -> YulExpr -> YulStmt
+  | ifThen : YulExpr -> List YulStmt -> YulStmt
+  | block : List YulStmt -> YulStmt
+  /-- `tstore(slot, value)` (only in `AsmIdiom.transientYul`). -/
+  | tstore : YulExpr -> YulExpr -> YulStmt
+  /-- `x := tload(slot)` for a Solidity variable (only in
+      `AsmIdiom.transientYul`). -/
+  | assignExtTload : Name -> YulTarget -> YulExpr -> YulStmt
+  deriving Repr, BEq
+
 /-- A recognised inline-assembly IDIOM (`docs/assembly-idioms.md`). General
     inline assembly stays out of scope (`Stmt.inlineAssembly` is rejected by
     the typechecker); the importer replaces an `InlineAssembly` node by one of
@@ -282,6 +358,88 @@ inductive AsmIdiom where
       pointer `r` to the `T` located at slot `C` (ERC-7201 namespaced
       storage). -/
   | storageSlotBind : Name -> Word -> AsmIdiom
+  /-- A memory-free Yul block (only word arithmetic, comparisons and bit
+      operations on Yul locals and value-typed Solidity variables). Meaning:
+      the same computation written as `unchecked` `uint256` Solidity, with
+      each builtin's Yul result for every input (division and modulo by zero
+      give 0, shifts by 256 or more give 0); expanded before typechecking by
+      `AsmIdiom.expand?`. -/
+  | pureYul : List YulStmt -> AsmIdiom
+  /-- `assembly { r.slot := v }` where `r` is a `T storage` local (in the
+      registry entry: the sole return of a getter, the block its last
+      statement) and `v` a `bytes32`/`uint256` local or parameter
+      (OpenZeppelin >= 5.3 `Initializable`, `StorageSlot.getXSlot`). Meaning:
+      re-point `r` to the `T` at the slot `v` holds when the block runs. -/
+  | storageSlotBindVar : Name -> Name -> AsmIdiom
+  /-- Revert with the bytes held by the `bytes memory` local (Yul
+      `revert(p, n)` of exactly those bytes). Produced by the expansion of
+      other idioms; lowered to the core statement `revertBytes`. -/
+  | revertBytes : Name -> AsmIdiom
+  /-- OpenZeppelin `Panic.panic(code)` (`mstore(0, 0x4e487b71) mstore(0x20,
+      code) revert(0x1c, 0x24)`, `code` a `uint256` local). Meaning: revert
+      with `Panic(code)`. -/
+  | panicRevert : Name -> AsmIdiom
+  /-- OpenZeppelin v5.7 SafeERC20 `_safeTransfer`/`_safeApprove`/
+      `_safeTransferFrom` (`token selector args success bubble`): call `token`
+      with `selector` and the arguments; `success` holds iff the call
+      succeeded and either its first returned word, read over the scratch
+      word the calldata left in memory, is 1, or nothing was returned and
+      `token` has code; a failed call with `bubble` set reverts with the
+      callee's returndata. -/
+  | optionalReturnCall : Name -> Name -> List Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `AuthorityUtils.canCallWithDelay`
+      (`target data flag delay`): staticcall `target` with the `bytes memory`
+      calldata `data`; on success `flag` is the first returned word
+      (returndata zero-padded to 64 bytes) as a bool (any non-zero word is
+      true) and `delay` the second word if it fits in 32 bits, else 0; on
+      failure both keep their values. -/
+  | staticcallBoolUint32 : Name -> Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `EnumerableSet.values` (`assembly { result := store }`,
+      `store` a `bytes32[] memory` local, `result` a memory array of the
+      element type given, the block followed by `return result;`). Meaning:
+      `result` holds `store`'s elements converted to that type. -/
+  | memoryArrayRetype : Name -> Name -> Ty -> AsmIdiom
+  /-- OpenZeppelin v5.7 `SafeERC20.tryGetDecimals`
+      (`token selector success value`): staticcall `token` with the 4-byte
+      `selector`; `success` iff the call succeeded, returned at least 32
+      bytes and the first word is below 256; `value` is that word if so,
+      else 0. -/
+  | staticcallUint8 : Name -> Name -> Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `MessageHashUtils.toTypedDataHash`
+      (`digest domainSeparator structHash`): `digest` is the keccak256 of
+      `0x1901 ‖ domainSeparator ‖ structHash`. -/
+  | typedDataHash : Name -> Name -> Name -> AsmIdiom
+  /-- A Yul block of the `pureYul` subset that may also `tstore(slot, value)`
+      and assign `x := tload(slot)` to a Solidity variable, slots and values
+      computed by memory-free Yul (OpenZeppelin `TransientSlot`, offset
+      addressing `tstore(add(base, i), v)`). Meaning: the `pureYul`
+      expansion, with each transient access through the leaves
+      `transientStore` / `transientLoad`. -/
+  | transientYul : List YulStmt -> AsmIdiom
+  /-- `tstore(slot, value)` of two `uint256` locals; produced by expansion,
+      lowered to the core statement `transientStoreWord`. -/
+  | transientStore : Name -> Name -> AsmIdiom
+  /-- `target := tload(slot)` of two `uint256` locals; produced by
+      expansion, lowered to the core statement `transientLoadWord`. -/
+  | transientLoad : Name -> Name -> AsmIdiom
+  /-- `size := returndatasize()` (OpenZeppelin `LowLevelCall.returnDataSize`,
+      `size` a `uint256` local): the length of the returndata of the last
+      external call. Lowered to the core statement `returnDataSizeTo`. -/
+  | returnDataSize : Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.returnData` (`result` a `bytes memory`
+      local): a copy of the returndata of the last external call. Lowered to
+      the core statement `returnDataTo`. -/
+  | returnDataCopy : Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.callNoReturn(target, value, data)` and
+      `staticcallNoReturn(target, data)` (`success target value? data`):
+      the call with no output area. Meaning: the Solidity low-level call
+      (`staticcall` when there is no value), keeping only its success flag;
+      the returndata buffer it leaves is what `returnDataSize`/
+      `returnDataCopy` read. -/
+  | callNoOutput : Name -> Name -> Option Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.bubbleRevert()`: revert with the returndata
+      of the last external call. -/
+  | bubbleReturnData : AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where

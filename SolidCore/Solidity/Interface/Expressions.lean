@@ -2421,6 +2421,24 @@ def Expr.annotateAbiFuel : Nat -> TypeEnv -> Expr -> Expr
                 else
                   Expr.binary op lhs rhs
             | none => Expr.binary op lhs rhs
+          else if lhsAdopts && !rhsAdopts && BinaryOp.isLiteralBaseWidening op then
+            -- `**`, `<<`, `>>` are not common-type operators: the result has
+            -- the LEFT operand's type, and a literal left operand with a
+            -- non-literal right operand is typed `uint256` (`int256` when
+            -- negative) — solc >= 0.7 (`RationalNumberType::
+            -- binaryOperatorResult`; `uint8 e; uint8 r = 10 ** e;` is
+            -- rejected: "Type uint256 is not implicitly convertible to
+            -- expected type uint8"). Adopting the right operand's type would
+            -- compute `10 ** e` at `uint8` (spurious Panic 0x11 for e >= 3)
+            -- and `1 << e` at `uint8` (truncated to 0 for e >= 8).
+            match Expr.untypedLiteralMobileTy? lhs with
+            | some (Ty.uint _) =>
+                Expr.binary op
+                  (Expr.call (Expr.typeName (Ty.uint 256)) [Arg.positional lhs]) rhs
+            | some (Ty.int _) =>
+                Expr.binary op
+                  (Expr.call (Expr.typeName (Ty.int 256)) [Arg.positional lhs]) rhs
+            | _ => Expr.binary op lhs rhs
           else if lhsAdopts && !rhsAdopts then
             match Expr.abiTyWithEnv? env rhs with
             | some rhsTy =>
@@ -4621,6 +4639,23 @@ def Stmt.renameIdentsFuel : Nat -> NameAliasEnv -> Stmt -> Stmt
   | _ + 1, env, Stmt.asmIdiom (AsmIdiom.storageSlotBind target slot) =>
       Stmt.asmIdiom
         (AsmIdiom.storageSlotBind (NameAliasEnv.resolve env target) slot)
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.storageSlotBindVar target slotVar) =>
+      Stmt.asmIdiom
+        (AsmIdiom.storageSlotBindVar (NameAliasEnv.resolve env target)
+          (NameAliasEnv.resolve env slotVar))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.revertBytes payload) =>
+      Stmt.asmIdiom (AsmIdiom.revertBytes (NameAliasEnv.resolve env payload))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.returnDataSize target) =>
+      Stmt.asmIdiom (AsmIdiom.returnDataSize (NameAliasEnv.resolve env target))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.returnDataCopy target) =>
+      Stmt.asmIdiom (AsmIdiom.returnDataCopy (NameAliasEnv.resolve env target))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.transientStore slot value) =>
+      Stmt.asmIdiom (AsmIdiom.transientStore (NameAliasEnv.resolve env slot)
+        (NameAliasEnv.resolve env value))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.transientLoad target slot) =>
+      Stmt.asmIdiom (AsmIdiom.transientLoad (NameAliasEnv.resolve env target)
+        (NameAliasEnv.resolve env slot))
+  | _ + 1, _, Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
   | _ + 1, _, Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 termination_by fuel _ _ => fuel
 
@@ -5063,6 +5098,81 @@ def Stmt.distributeTernaryCallCalleeFuel : Nat -> Stmt -> Stmt
 
 def Stmt.distributeTernaryCallCallee (stmt : Stmt) : Stmt :=
   Stmt.distributeTernaryCallCalleeFuel defaultInlineConstantsFuel stmt
+
+/-- A conditional branch that is a function call (not a type conversion). -/
+def Expr.isCallBranch : Expr -> Bool
+  | Expr.call (Expr.typeName _) _ => false
+  | Expr.call _ _ => true
+  | Expr.callWithOptions _ _ _ => true
+  | _ => false
+
+def Expr.mentionsIdent (name : Name) (expr : Expr) : Bool :=
+  ((reprStr expr).splitOn ("Expr.ident \"" ++ name ++ "\"")).length > 1
+
+/-- Split a TUPLE assignment/declaration from a conditional whose branches are
+    calls (`(p, ok) = c ? o.a() : o.b();`) into an `if`/`else` assigning each
+    branch, so only the taken branch's call runs and each branch is an
+    ordinary multi-value call assignment. solc evaluates the condition, then
+    exactly one branch, then assigns the components, so the order is
+    unchanged. A declaration `(uint p, bool ok) = c ? A : B;` becomes
+    zero-initialised declarations followed by the same `if`; it is left alone
+    when a branch or the condition mentions a declared name (the declared
+    names are not yet in scope inside their own initializer). -/
+def Stmts.splitTupleTernaryCallsFuel : Nat -> List Stmt -> List Stmt
+  | 0, stmts => stmts
+  | fuel + 1, stmts =>
+      let goS := fun (stmt : Stmt) =>
+        match Stmts.splitTupleTernaryCallsFuel fuel [stmt] with
+        | [single] => single
+        | many => Stmt.block many
+      let goBlock := fun (stmt : Stmt) =>
+        match stmt with
+        | Stmt.block inner => Stmt.block (Stmts.splitTupleTernaryCallsFuel fuel inner)
+        | other => goS other
+      let goClause : CatchClause -> CatchClause
+        | CatchClause.clause name params body =>
+            CatchClause.clause name params (goBlock body)
+      stmts.flatMap fun stmt =>
+        match stmt with
+        | Stmt.expr (Expr.assign lhs@(Expr.tuple _) AssignOp.assign
+            (Expr.ternary cond a b)) =>
+            if Expr.isCallBranch a && Expr.isCallBranch b then
+              [Stmt.ifElse cond
+                (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign a)])
+                (some (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign b)]))]
+            else [stmt]
+        | Stmt.varDecl bindings (some (Expr.ternary cond a b)) =>
+            let names := bindings.filterMap (fun binding => binding.name)
+            if bindings.length >= 2 && Expr.isCallBranch a && Expr.isCallBranch b &&
+                !names.any (fun n => Expr.mentionsIdent n (Expr.ternary cond a b)) then
+              let decls := (bindings.filter (fun binding => binding.name.isSome)).map
+                (fun binding => Stmt.varDecl [binding] none)
+              let lhs := Expr.tuple (bindings.map (fun binding =>
+                match binding.name with
+                | some n => TupleItem.value (Expr.ident n)
+                | none => TupleItem.hole))
+              decls ++
+                [Stmt.ifElse cond
+                  (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign a)])
+                  (some (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign b)]))]
+            else [stmt]
+        | Stmt.block inner => [Stmt.block (Stmts.splitTupleTernaryCallsFuel fuel inner)]
+        | Stmt.ifElse cond thenBranch elseBranch =>
+            [Stmt.ifElse cond (goBlock thenBranch) (elseBranch.map goBlock)]
+        | Stmt.whileLoop cond body => [Stmt.whileLoop cond (goBlock body)]
+        | Stmt.doWhile body cond => [Stmt.doWhile (goBlock body) cond]
+        | Stmt.forLoop init cond post body =>
+            [Stmt.forLoop init cond post (goBlock body)]
+        | Stmt.tryCatch e clauses => [Stmt.tryCatch e (clauses.map goClause)]
+        | Stmt.tryCatchReturns e params success clauses =>
+            [Stmt.tryCatchReturns e params (goBlock success) (clauses.map goClause)]
+        | Stmt.unchecked body => [Stmt.unchecked (goBlock body)]
+        | _ => [stmt]
+
+def Stmt.splitTupleTernaryCalls (stmt : Stmt) : Stmt :=
+  match Stmts.splitTupleTernaryCallsFuel defaultInlineConstantsFuel [stmt] with
+  | [single] => single
+  | many => Stmt.block many
 
 /-- First-use-order deduplication. -/
 def Names.dedupPreservingOrder (names : List Name) : List Name :=
@@ -8147,6 +8257,80 @@ def Expr.anfHoistableCallStorageReturn
     | _ => none
   retLocation? == some (some DataLocation.storage)
 
+/-- The contract a high-level external call's RECEIVER names: an explicit
+    conversion `I(x)` or a hoistable internal call returning a contract type
+    (`_oracle()` declared `returns (I)`). -/
+def Expr.anfExternalReceiverContract?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name) :
+    Expr -> Option Name
+  | Expr.call (Expr.typeName (Ty.user path)) [Arg.positional _] => pathLast? path
+  | recv =>
+      (Expr.anfHoistableCallTy? functions freeFunctions env externalCallKindEnv
+        storageNames recv).bind Ty.contractName?
+
+/-- Is `recv.member(...)` a high-level external call (the receiver names a
+    contract/interface that declares an external `member`) whose receiver is
+    not a plain local identifier? Such a receiver is evaluated BEFORE the call
+    options and the arguments (solc evaluates the callee expression first), so
+    the ANF hoists calls inside it first and, when options/arguments have a
+    prelude of their own, captures the receiver value before that prelude.
+    Returns the receiver's contract name. -/
+def Expr.anfExternalReceiver?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (recv : Expr) (member : Name) : Option Name :=
+  let contractName? :=
+    match recv with
+    -- A plain local cannot change while the arguments run; a STATE variable
+    -- receiver can (an argument call may assign it), so it is captured too.
+    | Expr.ident name =>
+        if storageNames.contains name then
+          (TypeEnv.lookup? env name).bind Ty.contractName?
+        else none
+    | _ =>
+        Expr.anfExternalReceiverContract? functions freeFunctions env
+          externalCallKindEnv storageNames recv
+  do
+      let contractName ← contractName?
+      if externalCallKindEnv.any (fun entry =>
+          !entry.isConstructor && entry.contractName == contractName &&
+            entry.functionName == member) then
+        some contractName
+      else
+        none
+
+/-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
+    so a residual that is a hoist temp can be typed. -/
+def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
+  pre.foldl
+    (fun acc stmt =>
+      match stmt with
+      | Stmt.varDecl [binding] _ =>
+          match binding.name, binding.ty with
+          | some n, some ty => (n, ty) :: acc
+          | _, _ => acc
+      | _ => acc)
+    []
+
+/-- Type of a conditional whose branches were hoisted: the surface typer
+    cannot type a branch that is an external call (`c ? o.a() : o.b()`), but
+    after hoisting each such branch is a temp whose declared type is the
+    call's return type. Both branch types known: their common implicit type;
+    one known and the other an untyped number literal: the known one. -/
+def Expr.anfHoistedTernaryTy?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (apre bpre : List Stmt) (a b : Expr) : Option Ty :=
+  let envA := Stmts.anfTempTypeEnv apre ++ env
+  let envB := Stmts.anfTempTypeEnv bpre ++ env
+  match Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions envA a,
+      Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions envB b with
+  | some aTy, some bTy =>
+      if Expr.isRawNumberLiteralExpression b then some aTy
+      else if Expr.isRawNumberLiteralExpression a then some bTy
+      else Ty.commonImplicit? aTy bTy
+  | _, _ => none
+
 def anfHoistFuel : Nat := 100000
 
 mutual
@@ -8255,8 +8439,14 @@ def Expr.anfHoist
           if apre.isEmpty && bpre.isEmpty then
             (c3, cpre, Expr.ternary cond' a' b')
           else
-            match Expr.abiTyWithInternalFunctionsEnv?
-                functions freeFunctions env e with
+            let ty? :=
+              match Expr.abiTyWithInternalFunctionsEnv?
+                  functions freeFunctions env e with
+              | some ty => some ty
+              | none =>
+                  Expr.anfHoistedTernaryTy? functions freeFunctions env
+                    apre bpre a' b'
+            match ty? with
             | some ty =>
                 let t := anfHoistName c3
                 let decl := Stmt.varDecl
@@ -8289,6 +8479,19 @@ def Expr.anfHoist
       | Expr.call callee args =>
           let args := Expr.reorderNamedInternalCallArgs functions freeFunctions
             env callee args
+          -- External call receiver (`I(_a()).g(x)`, `_typed().g(x)`): hoist
+          -- calls inside the receiver first; see `Expr.anfExternalReceiver?`.
+          let (cRecv, recvPre, recvInfo?) :=
+            match callee with
+            | Expr.member recv member =>
+                match Expr.anfExternalReceiver? functions freeFunctions env
+                    externalCallKindEnv storageNames recv member with
+                | some contractName =>
+                    let (c1, p, recv') := rec1 c recv
+                    (c1, p, some (recv', member, contractName))
+                | none => (c, [], none)
+            | _ => (c, [], none)
+          let c := cRecv
           -- solc's legacy codegen evaluates addmod/mulmod arguments from the
           -- modulus back to the first operand. The generic call schedule is
           -- left-to-right, so hoist side-effecting nested calls in the builtin
@@ -8325,6 +8528,26 @@ def Expr.anfHoist
                 else
                   recArgs c args
             | _, _ => recArgs c args
+          -- Rebuild the callee from the hoisted receiver. When the arguments
+          -- have a prelude, bind the receiver value first so it is read
+          -- before the argument calls run (receiver, then arguments).
+          let (cArgs, apre, callee') :=
+            match recvInfo? with
+            | some (recv', member, contractName) =>
+                if apre.isEmpty || (match recv' with
+                    | Expr.ident n => !storageNames.contains n
+                    | _ => false) then
+                  (cArgs, recvPre ++ apre, Expr.member recv' member)
+                else
+                  let r := anfHoistName cArgs
+                  let decl := Stmt.varDecl
+                    [{ name := some r
+                       ty := some (Ty.user { segments := [contractName] })
+                       location := none }]
+                    (some recv')
+                  (cArgs + 1, recvPre ++ [decl] ++ apre,
+                    Expr.member (Expr.ident r) member)
+            | none => (cArgs, apre, callee)
           match Expr.anfHoistableCallTy? functions freeFunctions env
               externalCallKindEnv storageNames (Expr.call callee args) with
           | some retTy =>
@@ -8339,11 +8562,90 @@ def Expr.anfHoist
               let decl := Stmt.varDecl
                 [{ name := some t, ty := some (Ty.anfTempTy retTy),
                    location := location }]
-                (some (Expr.call callee args'))
+                (some (Expr.call callee' args'))
               (cArgs + 1, apre ++ [decl], Expr.ident t)
           | none =>
-              (cArgs, apre, Expr.call callee args')
+              (cArgs, apre, Expr.call callee' args')
       | Expr.callWithOptions callee opts args =>
+          -- External call with options (`I(_a()).g{value: _v()}(_x())`):
+          -- solc evaluates the receiver, then the option values, then the
+          -- arguments. Hoist calls in that order, capturing earlier values
+          -- whenever a later part has a prelude of its own.
+          let recvInfo? :=
+            match callee with
+            | Expr.member recv member =>
+                (Expr.anfExternalReceiver? functions freeFunctions env
+                  externalCallKindEnv storageNames recv member).map
+                  (fun contractName => (recv, member, contractName))
+            | _ => none
+          match recvInfo? with
+          | some (recv, member, contractName) =>
+              let (c0, recvPre, recv') := rec1 c recv
+              let optsHoisted :=
+                opts.foldl
+                  (fun (acc : Nat × List (List Stmt × CallOption)) opt =>
+                    let (counter, done) := acc
+                    match opt with
+                    | CallOption.named n e =>
+                        let (c', p, e') := rec1 counter e
+                        (c', done ++ [(p, CallOption.named n e')]))
+                  (c0, [])
+              let (c1, optEntries) := optsHoisted
+              let (c2, apre, args') := recArgs c1 args
+              let optPre := optEntries.flatMap Prod.fst
+              let opts' := optEntries.map Prod.snd
+              -- Capture each option value whose later options/arguments
+              -- have a prelude (they could change what it reads).
+              let (c3, optCapture, opts'') :=
+                if apre.isEmpty then (c2, [], opts')
+                else
+                  opts'.foldl
+                    (fun (acc : Nat × List Stmt × List CallOption) opt =>
+                      let (counter, pre, done) := acc
+                      match opt with
+                      | CallOption.named n e =>
+                          match e with
+                          | Expr.literal _ | Expr.ident _ =>
+                              (counter, pre, done ++ [opt])
+                          | _ =>
+                              let t := anfHoistName counter
+                              let decl := Stmt.varDecl
+                                [{ name := some t, ty := some (Ty.uint 256)
+                                   location := none }]
+                                (some e)
+                              (counter + 1, pre ++ [decl],
+                                done ++ [CallOption.named n (Expr.ident t)]))
+                    (c2, [], [])
+              let laterPre := optPre ++ apre
+              let (c4, recvBind, recvOut) :=
+                if laterPre.isEmpty || (match recv' with
+                    | Expr.ident n => !storageNames.contains n
+                    | _ => false) then
+                  (c3, [], recv')
+                else
+                  let r := anfHoistName c3
+                  (c3 + 1,
+                    [Stmt.varDecl
+                      [{ name := some r
+                         ty := some (Ty.user { segments := [contractName] })
+                         location := none }]
+                      (some recv')],
+                    Expr.ident r)
+              let prelude := recvPre ++ recvBind ++ optPre ++ optCapture ++ apre
+              let callExpr :=
+                Expr.callWithOptions (Expr.member recvOut member) opts'' args'
+              match Expr.anfHoistableCallTy? functions freeFunctions env
+                  externalCallKindEnv storageNames
+                  (Expr.callWithOptions callee opts args) with
+              | some retTy =>
+                  let t := anfHoistName c4
+                  let decl := Stmt.varDecl
+                    [{ name := some t, ty := some (Ty.anfTempTy retTy),
+                       location := Ty.anfHoistLocation? retTy }]
+                    (some callExpr)
+                  (c4 + 1, prelude ++ [decl], Expr.ident t)
+              | none => (c4, prelude, callExpr)
+          | none =>
           match Expr.anfHoistableCallTy? functions freeFunctions env
               externalCallKindEnv storageNames
               (Expr.callWithOptions callee opts args) with

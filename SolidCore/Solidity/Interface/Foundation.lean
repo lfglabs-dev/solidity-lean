@@ -8080,6 +8080,13 @@ def Ty.wordIntCastTarget? : Ty -> Option Bool
   | Ty.int bits => if bits == 0 || bits == 256 then some true else none
   | _ => none
 
+/-- Operators whose result takes the LEFT operand's type instead of a common
+    operand type (`**`, `<<`, `>>`); a literal left operand with a non-literal
+    right operand is typed `uint256`/`int256` (solc >= 0.7). -/
+def BinaryOp.isLiteralBaseWidening : BinaryOp -> Bool
+  | BinaryOp.exp | BinaryOp.shl | BinaryOp.shr | BinaryOp.sar => true
+  | _ => false
+
 /-- Overflow-relevant arithmetic operators — the ones whose checked evaluation
     can Panic 0x11/0x12 at the operand width. -/
 def BinaryOp.isOverflowArithmetic : BinaryOp -> Bool

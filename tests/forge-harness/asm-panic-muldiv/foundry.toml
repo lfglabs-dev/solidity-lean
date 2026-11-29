@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/asm-panic-muldiv/out"
+cache_path = "../../.foundry-suites/asm-panic-muldiv/cache"
+evm_version = "cancun"

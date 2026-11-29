@@ -15126,6 +15126,593 @@
      }
     ]
    }
+  },
+  {
+   "name": "literal-base-exponent",
+   "description": "LITERAL LEFT OPERAND OF ** / << / >>: solc (>= 0.7) types `<literal> ** e` and `<literal> << e` with a non-literal right operand as uint256 (int256 for a negative literal), whatever the right operand's type. Stmt.annotateAbi made a literal operand of every binary operator adopt the other operand's type, so `10 ** e` with `e : uint8` ran at uint8 (spurious Panic 0x11 from e = 3) and `1 << e` was truncated to uint8 (0 from e = 8). Covers uint8/uint16/uint64 exponents, a local exponent, exponents read from storage and from internal/public function calls, the power inside larger checked expressions (`v * 10 ** d`, `/ 3`), overflow of the uint256 power and product (Panic 0x11), unchecked wrapping, a negative literal base (int256, overflow), the constant-folded all-literal forms (unchanged), literal shifts (sum, overflow, narrowing cast, shr) and the power inside a modifier body. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata sequence and compares the same bytes.",
+   "forge": {
+    "root": "tests/forge-harness/literal-base-exponent",
+    "match_contract": "LiteralBaseExponentForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/literal-base-exponent/src/LiteralBaseExponent.sol",
+    "contract": "LiteralBaseExponentTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LiteralBaseExponent"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LiteralBaseExponent"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "exponentMatch",
+      "expr": "SolidCore.Solidity.Witness.LiteralBaseExponent.exponentMatchOn SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "shiftModifierMatch",
+      "expr": "SolidCore.Solidity.Witness.LiteralBaseExponent.shiftModifierMatchOn SolidCore.Solidity.SolcAstImport.LiteralBaseExponent.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "interface-scoped-types",
+   "description": "INTERFACE-SCOPED TYPES UNQUALIFIED IN AN IMPLEMENTATION: a struct/enum declared in an interface is in the scope of every derived contract, so `setMode(uint256, Mode)` in `RegistryTarget is IRegistry` implements `IRegistry.setMode(uint256, IRegistry.Mode)`. The typechecker qualified only a contract's own type names in function signatures and override members, so the two were different signatures and the contract was rejected (duplicateSignature, or 'non-abstract contract inherits unimplemented function' through an intermediate interface and abstract base). Covers enum and struct (calldata) parameters, a struct memory return, a qualified-name return, an enum declared one interface level up with an explicit override, an internal function taking the inherited enum, invalid enum values in calldata (revert) and in conversions (Panic 0x21). Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/interface-scoped-types",
+    "match_contract": "InterfaceScopedTypesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/interface-scoped-types/src/InterfaceScopedTypes.sol",
+    "contract": "RegistryTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InterfaceScopedTypes"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "registryMatch",
+      "expr": "SolidCore.Solidity.Witness.InterfaceScopedTypes.registryMatchOn SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "levelMatch",
+      "expr": "SolidCore.Solidity.Witness.InterfaceScopedTypes.levelMatchOn SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "inherited-getter-implementation",
+   "description": "PUBLIC STATE VARIABLE OF AN INTERMEDIATE BASE IMPLEMENTING AN INTERFACE GETTER: the getter overrides the interface function, so a contract deriving from the base sees one declaration per name. The sibling-identifier check counted the overridden function and the inherited variable as two declarations ('inherited identifier already declared'); and a public immutable implementing an interface function made constructor lowering fail (immutables are listed under a tagged runtime name, so the dispatch-ID numbering took the name for a function value). Covers constant, immutable and ordinary variables, with and without override, one and two levels below the interface, the getters, their values inside arithmetic (with Panic 0x11) and a write to the ordinary variable. Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/inherited-getter-implementation",
+    "match_contract": "InheritedGetterImplementationForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/inherited-getter-implementation/src/InheritedGetterImplementation.sol",
+    "contract": "FeedsTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InheritedGetterImplementation"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "gettersMatch",
+      "expr": "SolidCore.Solidity.Witness.InheritedGetterImplementation.gettersMatchOn SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "usesMatch",
+      "expr": "SolidCore.Solidity.Witness.InheritedGetterImplementation.usesMatchOn SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "constant-selector-packing",
+   "description": "SELECTORS IN CONSTANT INITIALIZERS: solc treats I.f.selector, this.f.selector and E.selector (event/error) as compile-time constants; the typechecker rejected every member access not taken directly on a type name ('constant variable initializer is not compile-time constant'). Covers a plain bytes4 constant, selectors under uint conversions, shifts and bitwise-or packed into bytes8/bytes16/bytes32 tables (including this.f.selector and an error selector), an event topic, a uint constant, and uses of the constants (lookup, membership, a custom-error revert). Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/constant-selector-packing",
+    "match_contract": "ConstantSelectorPackingForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/constant-selector-packing/src/ConstantSelectorPacking.sol",
+    "contract": "SelectorTableTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ConstantSelectorPacking"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tableMatch",
+      "expr": "SolidCore.Solidity.Witness.ConstantSelectorPacking.tableMatchOn SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "useMatch",
+      "expr": "SolidCore.Solidity.Witness.ConstantSelectorPacking.useMatchOn SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "external-call-receiver-call",
+   "description": "EXTERNAL CALL RECEIVER CONTAINING AN INTERNAL CALL: I(_a()).g(x), _typed().g(x) and the OpenZeppelin AccessManaged._checkCanCall shape IAuthority(authority()).consumeScheduledOp(caller, data) failed to lower (the ANF hoister never descended into a call's callee). Receiver calls are now hoisted first and the receiver (and option values) captured before argument/option preludes, reproducing solc's order receiver, {value:}, arguments; a state-variable receiver is read before an argument call that reassigns it. Covers private/public/typed receiver calls, a guarded call, a reverting callee (Error bubbling), view calls inside larger expressions, the evaluation order (pinned through a trace), and the AccessManaged shape. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-receiver-call",
+    "match_contract": "ExternalCallReceiverCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-receiver-call/src/ExternalCallReceiverCall.sol",
+    "contract": "ReceiverCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallReceiverCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "receiverMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallReceiverCall.receiverMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "orderMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallReceiverCall.orderMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "conditional-external-call",
+   "description": "CONDITIONAL WITH EXTERNAL CALLS IN ITS BRANCHES: c ? q.a() : q.b() failed to lower (the ANF hoister could not type the conditional of two external calls and kept it unhoisted); the tuple form (p, ok) = c ? q.pa() : q.pb() failed because a tuple ASSIGNMENT from an external multi-return call had no lowering at all. The conditional's type now comes from the hoisted branch temps; tuple assignments/declarations from such a conditional are split into if/else; tuple assignment from an external call lowers (call, bind returns, assign targets). Only the taken branch's call is performed (pinned by fail-closed responders and the mock's call counter). Covers return/sum/assignment/declaration/mixed/nested scalar forms, tuple assignment in an internal function, tuple declaration with and without a hole, and a state-changing call in one branch. Forge pins success and exact returndata bytes per step.",
+   "forge": {
+    "root": "tests/forge-harness/conditional-external-call",
+    "match_contract": "ConditionalExternalCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/conditional-external-call/src/ConditionalExternalCall.sol",
+    "contract": "ConditionalCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ConditionalExternalCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ConditionalExternalCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "scalarMatch",
+      "expr": "SolidCore.Solidity.Witness.ConditionalExternalCall.scalarMatchOn SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "tupleMatch",
+      "expr": "SolidCore.Solidity.Witness.ConditionalExternalCall.tupleMatchOn SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "struct-member-of-call-result",
+   "description": "MEMBER OF A STRUCT RETURNED BY abi.decode OR AN EXTERNAL CALL: abi.decode(d, (P)).b and I(x).g().b failed to lower (resolveStructs cannot type a call result, so the member was never rewritten to its ordinal). Such paths are now typed from the decoded type or the callee's declared single return. Covers contract-local and interface-declared structs, qualified and unqualified decode types, a member used as a named argument and in arithmetic (Panic 0x11), a dirty bool (revert), a state-variable receiver, a conversion receiver, a nested struct member and a guarded call. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata, the external-call sequence under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/struct-member-of-call-result",
+    "match_contract": "StructMemberOfCallResultForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/struct-member-of-call-result/src/StructMemberOfCallResult.sol",
+    "contract": "MemberOfResultTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StructMemberOfCallResult"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "decodeMatch",
+      "expr": "SolidCore.Solidity.Witness.StructMemberOfCallResult.decodeMatchOn SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "callMatch",
+      "expr": "SolidCore.Solidity.Witness.StructMemberOfCallResult.callMatchOn SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "asm-pure-yul-math",
+   "description": "MEMORY-FREE YUL IDIOM (pureYul, docs/assembly-idioms.md): an inline-assembly block of single-variable let, assignment, if and nested blocks over number literals, Yul locals, value-typed function locals and the pure word builtins (add sub mul div mod addmod mulmod lt gt eq iszero and or xor not shl shr) is rewritten to AsmIdiom.pureYul and expanded before typechecking into unchecked uint256 Solidity with Yul's results (div/mod/addmod/mulmod by zero give 0, shifts >= 256 give 0). Reaches verbatim OpenZeppelin Contracts v5.7.0 SafeCast.toUint(bool), Math.tryMul and Math.mul512 through min/max/ternary/saturatingMul (rest of the libraries removed by the importer's entry-point pruning), plus made-up blocks for every builtin, zero divisors, large shifts, nested scopes, if, narrow/signed/address/bytes4/bool reads, int256/bytes32/bool targets, a block inside unchecked and a let without value. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-pure-yul-math",
+    "match_contract": "AsmPureYulMathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-pure-yul-math/src/AsmPureYulMath.sol",
+    "contract": "WordMathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmPureYulMath",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmPureYulMath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmPureYulMath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmPureYulMath.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmPureYulMath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "erc7201-slot-variable",
+   "description": "ERC-7201 GETTER WITH THE SLOT IN A VARIABLE (storageSlotBindVar, docs/assembly-idioms.md): `assembly { r.slot := v }` as the last statement of a getter returning one struct storage pointer, with v a bytes32/uint256 parameter or local (OpenZeppelin >= 5.3 Initializable `bytes32 slot = _initializableStorageSlot()`, StorageSlot.getXSlot(bytes32 slot)), lowered to the core statement storageAliasAssignSlotOf (evaluate v, re-point r with its type's layout). Verbatim OpenZeppelin Contracts v5.7.0 Initializable (initializer/reinitializer guards, InvalidInitialization) and StorageSlot (address/uint256/bool/bytes32/int256 slots, a checked-overflow compound assignment) plus a made-up getter binding a packed struct with a mapping from a computed uint256 local. Forge pins success and exact returndata per step, including raw slot reads; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/erc7201-slot-variable",
+    "match_contract": "Erc7201SlotVariableForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/erc7201-slot-variable/src/Erc7201SlotVariable.sol",
+    "contract": "SlotRegistry",
+    "namespace": "SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.Erc7201SlotVariable"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201SlotVariable.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "asm-panic-muldiv",
+   "description": "PANIC IDIOM (panicRevert, docs/assembly-idioms.md): OpenZeppelin Panic.panic's block mstore(0, 0x4e487b71) mstore(0x20, code) revert(0x1c, 0x24) expands to abi.encodeWithSignature(\"Panic(uint256)\", code) reverted through the leaf revertBytes, lowered to the new core statement revertBytes (revert with exactly those bytes). Reached directly (several codes, a library constant) and through verbatim OpenZeppelin Contracts v5.7.0 Math.mulDiv (division by zero, overflow, Floor/Ceil, the 512-bit path with its pureYul blocks inside unchecked). Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-panic-muldiv",
+    "match_contract": "AsmPanicMulDivForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-panic-muldiv/src/AsmPanicMulDiv.sol",
+    "contract": "RatioTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmPanicMulDiv"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmPanicMulDiv.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmPanicMulDiv.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-safe-erc20-calls",
+   "description": "SAFEERC20 CALL IDIOM (optionalReturnCall, docs/assembly-idioms.md): OpenZeppelin v5.7 SafeERC20 _safeTransfer/_safeApprove/_safeTransferFrom blocks expand to a Solidity low-level call with the same calldata, the first returned word read over the scratch word the calldata left in memory, bubbling of a failed call's returndata (revertBytes) and the empty-return code-size rule. Verbatim OpenZeppelin Contracts v5.7.0 safeTransfer/trySafeTransfer/safeTransferFrom/trySafeTransferFrom/forceApprove against etched tokens returning true, nothing, false, revert data, 31 zero bytes (two recipients, one making the word 1), two words, 2, an empty revert, one byte, and an account without code. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders answering exactly each step's token calls.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-safe-erc20-calls",
+    "match_contract": "SafeErc20CallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-safe-erc20-calls/src/SafeErc20Calls.sol",
+    "contract": "PaymentRouter",
+    "namespace": "SolidCore.Solidity.SolcAstImport.SafeErc20Calls",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.SafeErc20Calls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.SafeErc20Calls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.SafeErc20Calls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.SafeErc20Calls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-authority-utils",
+   "description": "AUTHORITY STATICCALL IDIOM (staticcallBoolUint32, docs/assembly-idioms.md): OpenZeppelin AuthorityUtils.canCallWithDelay's block expands to a Solidity low-level staticcall with the abi.encodeCall bytes, the first two words of the returndata zero-padded to 64 bytes, immediate = word != 0 and delay clamped to 0 unless it fits in 32 bits. Verbatim OpenZeppelin Contracts v5.7.0 against etched authorities answering (true,0), (false,5), (false,0), the dirty word 2, delays 2^32 and 2^32-1, one word, nothing, three words, a revert, and an account without code, read directly and through a branch on !immediate. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-authority-utils",
+    "match_contract": "AuthorityUtilsCallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-authority-utils/src/AuthorityUtilsCalls.sol",
+    "contract": "GateKeeper",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AuthorityUtilsCalls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AuthorityUtilsCalls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AuthorityUtilsCalls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-enumerable-set-values",
+   "description": "ENUMERABLESET VALUES IDIOM (memoryArrayRetype, docs/assembly-idioms.md): OpenZeppelin EnumerableSet typed values getters (`assembly { result := store }` right before `return result;`) expand to building result element by element from the bytes32[] copy, converted back to the element type. Verbatim OpenZeppelin Contracts v5.7.0 EnumerableSet (pruned to what is reached) for address, uint256 and bytes32 sets: adds, duplicates, swap-and-pop removals, maximal values, a memory loop over a returned list. Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-enumerable-set-values",
+    "match_contract": "EnumerableSetValuesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-enumerable-set-values/src/EnumerableSetValues.sol",
+    "contract": "MemberRegistry",
+    "namespace": "SolidCore.Solidity.SolcAstImport.EnumerableSetValues",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.EnumerableSetValues"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.EnumerableSetValues.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.EnumerableSetValues.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.EnumerableSetValues.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-decimals-typed-hash",
+   "description": "DECIMALS AND TYPED-DATA HASH IDIOMS (staticcallUint8, typedDataHash, docs/assembly-idioms.md): OpenZeppelin v5.7 SafeERC20.tryGetDecimals expands to a Solidity low-level staticcall of decimals() accepting a first word below 256 from at least 32 returned bytes; MessageHashUtils.toTypedDataHash to keccak256(abi.encodePacked(uint16(0x1901), domainSeparator, structHash)). Verbatim OpenZeppelin Contracts v5.7.0 (pruned to what is reached) against etched tokens answering 18, 255, 256, nothing, 31 bytes, a revert, two words, 0, and an account without code (also through 10 ** decimals, overflowing for 255), and four digests. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-decimals-typed-hash",
+    "match_contract": "DecimalsTypedHashForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-decimals-typed-hash/src/DecimalsTypedHash.sol",
+    "contract": "MetadataReader",
+    "namespace": "SolidCore.Solidity.SolcAstImport.DecimalsTypedHash",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.DecimalsTypedHash"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.DecimalsTypedHash.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.DecimalsTypedHash.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.DecimalsTypedHash.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "asm-transient-slots",
+   "description": "TRANSIENT STORAGE IDIOM (transientYul, docs/assembly-idioms.md): a pureYul-subset block that may also tstore(slot, value) and assign x := tload(slot) (slots/values computed by memory-free Yul, user-defined value type slots read through unwrap) expands to fresh uint256 locals and the leaves transientStore/transientLoad, lowered to the core statements transientStoreWord/transientLoadWord over the transient map Solidity transient state variables use. Verbatim OpenZeppelin Contracts v5.7.0 TransientSlot (boolean/address/int256/bytes32 slots) and ReentrancyGuardTransient (nested nonReentrant reverts), and a made-up queue at base + i next to a transient length, each step self-contained within one call. Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-transient-slots",
+    "match_contract": "AsmTransientSlotsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-transient-slots/src/AsmTransientSlots.sol",
+    "contract": "BatchQueue",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmTransientSlots",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmTransientSlots"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmTransientSlots.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmTransientSlots.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmTransientSlots.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "openzeppelin-address-low-level-calls",
+   "description": "RETURNDATA BUFFER AND LOWLEVELCALL IDIOMS (callNoOutput, returnDataSize, returnDataCopy, bubbleReturnData, revertBytes; docs/assembly-idioms.md): State.returnData holds the output of the last recorded external interaction and is emptied at each external entry; OpenZeppelin LowLevelCall callNoReturn/staticcallNoReturn expand to Solidity low-level calls and returnDataSize/returnData/bubbleRevert read the buffer. Verbatim OpenZeppelin Contracts v5.7.0 Address functionCall/functionCallWithValue/functionStaticCall/sendValue/verifyCallResultFromTarget against etched callees returning two words, nothing, revert data, an empty revert, three bytes, and an account without code (AddressEmptyCode, FailedCall, InsufficientBalance, bubbled data), plus the buffer at entry and after a high-level call. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders, value included.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-address-low-level-calls",
+    "match_contract": "AddressLowLevelCallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-address-low-level-calls/src/AddressLowLevelCalls.sol",
+    "contract": "Forwarder",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AddressLowLevelCalls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AddressLowLevelCalls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/asm-pure-yul-math/out"
+cache_path = "../../.foundry-suites/asm-pure-yul-math/cache"
+evm_version = "cancun"

@@ -349,6 +349,15 @@ def run_solc_import(
         return False, "missing_source_or_contract", ""
     if not isinstance(namespace, str):
         return False, "invalid_namespace", ""
+    # docs/entry-point-pruning.md: opt-in importer pruning of code the
+    # selected contract cannot reach (e.g. unused parts of a verbatim library).
+    prune = solc_import.get("prune_unreachable", False)
+    drops = solc_import.get("drop_functions", [])
+    if not isinstance(prune, bool) or not isinstance(drops, list) or \
+            not all(isinstance(name, str) for name in drops) or (drops and not prune):
+        return False, "invalid_pruning_options", ""
+    prune_flags = (["--prune-unreachable"] if prune else []) + [
+        flag for name in drops for flag in ("--drop-function", name)]
 
     source_path = Path(expand(source, variables))
     if not source_path.is_absolute():
@@ -369,6 +378,7 @@ def run_solc_import(
         "--namespace",
         namespace,
         "--body-only",
+        *prune_flags,
     ]
 
     source_bytes = source_path.read_bytes()
@@ -379,6 +389,7 @@ def run_solc_import(
         "importer": _CACHE.digest((repo / "scripts" / "solc_ast_to_lean_source.py").read_bytes()),
         "sourcePath": str(source_path), "source": _CACHE.digest(source_bytes),
         "contract": contract, "namespace": namespace, "bodyOnly": True,
+        **({"pruneFlags": prune_flags} if prune_flags else {}),
     }) if solc_identity is not None else None
     cached = _CACHE.get("solc-import", import_key) if import_key else None
     if isinstance(cached, dict) and isinstance(cached.get("source"), str):

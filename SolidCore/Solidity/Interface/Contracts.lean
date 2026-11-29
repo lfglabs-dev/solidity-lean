@@ -1853,6 +1853,15 @@ def Parameters.baseConstructorArgCoreDecls?
       some (evalDecl :: evalCore :: paramDecl :: rest)
   | _, _, _ => none
 
+/-- Is `name` a state variable in a runtime state-name list? Immutables are
+    listed under their tagged key (`immutableNameTag`), so a plain
+    `contains` misses them: a public immutable implementing an inherited
+    interface function of the same name (`uint public immutable cap;` for
+    `function cap() external view returns (uint)`) was then numbered as a
+    function VALUE and its uses rewritten to a dispatch-ID literal. -/
+def stateNamesContainPlain (storageNames : List Name) (name : Name) : Bool :=
+  storageNames.contains name || storageNames.contains (immutableNameTag name)
+
 def ContractDecl.constructorBodyForDeployment?
     (allContracts : List ContractDecl)
     (sourceUsingDecls : List UsingDecl)
@@ -2005,6 +2014,18 @@ def ContractDecl.constructorBodyForDeployment?
         some (params, initStmts, baseArgCore, [bodyCore])
   | _ => none
 
+/-- `Stmt.splitTupleTernaryCalls` over every function and modifier body of a
+    contract (before any inlining, so internal callees are split too). -/
+def ContractDecl.splitTupleTernaryCalls (decl : ContractDecl) : ContractDecl :=
+  { decl with
+    items := decl.items.map (fun item =>
+      match item with
+      | ContractItem.function fn =>
+          ContractItem.function { fn with body := fn.body.map Stmt.splitTupleTernaryCalls }
+      | ContractItem.modifierDecl m =>
+          ContractItem.modifierDecl { m with body := m.body.map Stmt.splitTupleTernaryCalls }
+      | other => other) }
+
 def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
     (sourceUsingDecls : List UsingDecl)
     (sourceFunctions : List FunctionDecl) (sourceEvents : List EventDecl)
@@ -2017,6 +2038,11 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
   let allContracts :=
     appendUniqueContracts allContracts
       (appendUniqueContracts storageOrder dispatchOrder)
+  let allContracts := allContracts.map ContractDecl.splitTupleTernaryCalls
+  let storageOrder := storageOrder.map ContractDecl.splitTupleTernaryCalls
+  let dispatchOrder := dispatchOrder.map ContractDecl.splitTupleTernaryCalls
+  let sourceFunctions :=
+    sourceFunctions.map (fun fn => { fn with body := fn.body.map Stmt.splitTupleTernaryCalls })
   let userEnv :=
     let freeEnv := UserTypeEnv.extendDecls [] sourceUserValueTypes
     ContractDecl.userTypeEnvFromContractsInScope
@@ -2393,7 +2419,7 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
   -- a dispatch ID corrupts the read (caught by the frontend-frontier lane).
   let fnIdCandidates :=
     ((availableFunctions ++ sourceFunctions).filterMap FunctionDecl.name).filter
-      (fun n => !storageNames.contains n)
+      (fun n => !stateNamesContainPlain storageNames n)
   -- Include modifier- and constructor-body value uses so a function used as a
   -- value ONLY inside a modifier or constructor still gets a dispatch ID and a
   -- table stamp (boundary-completion arc, ctor/modifier residue). The
@@ -2660,6 +2686,11 @@ def ContractDecl.constructorFunctionFromOrders?
   let allContracts :=
     appendUniqueContracts allContracts
       (appendUniqueContracts storageOrder dispatchOrder)
+  let allContracts := allContracts.map ContractDecl.splitTupleTernaryCalls
+  let storageOrder := storageOrder.map ContractDecl.splitTupleTernaryCalls
+  let dispatchOrder := dispatchOrder.map ContractDecl.splitTupleTernaryCalls
+  let sourceFunctions :=
+    sourceFunctions.map (fun fn => { fn with body := fn.body.map Stmt.splitTupleTernaryCalls })
   let userEnv :=
     let freeEnv := UserTypeEnv.extendDecls [] sourceUserValueTypes
     ContractDecl.userTypeEnvFromContractsInScope
@@ -3019,7 +3050,7 @@ def ContractDecl.constructorFunctionFromOrders?
   -- (boundary-completion arc, ctor/modifier residue).
   let fnIdCandidates :=
     ((availableFunctions ++ sourceFunctions).filterMap FunctionDecl.name).filter
-      (fun n => !storageNames.contains n)
+      (fun n => !stateNamesContainPlain storageNames n)
   let constructorDecls : List FunctionDecl :=
     concatMapList
       (fun contract =>

@@ -3628,6 +3628,46 @@ def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
       some
         (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlot target slot
           layout)
+  | AsmIdiom.storageSlotBindVar target slotVar => do
+      if StorageRefEnv.isStorageRef storageRefEnv target then some () else none
+      if StorageRefEnv.isStorageRef storageRefEnv slotVar then none else some ()
+      let ty ← TypeEnv.lookup? env target
+      let slotTy ← TypeEnv.lookup? env slotVar
+      if slotTy == Ty.bytesN 32 || slotTy == Ty.uint 256 then some () else none
+      let layout ← Ty.toCoreStorageLayout? ty
+      some
+        (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlotOf target
+          (SolidCore.Solidity.Source.Expr.var slotVar) layout)
+  | AsmIdiom.transientStore slot value => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let valueTy ← TypeEnv.lookup? env value
+      if slotTy == Ty.uint 256 && valueTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientStoreWord
+          (SolidCore.Solidity.Source.Expr.var slot)
+          (SolidCore.Solidity.Source.Expr.var value))
+  | AsmIdiom.transientLoad target slot => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let targetTy ← TypeEnv.lookup? env target
+      if slotTy == Ty.uint 256 && targetTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientLoadWord target
+          (SolidCore.Solidity.Source.Expr.var slot))
+  | AsmIdiom.returnDataSize target => do
+      let ty ← TypeEnv.lookup? env target
+      if ty == Ty.uint 256 then some () else none
+      some (SolidCore.Solidity.Source.Stmt.returnDataSizeTo target)
+  | AsmIdiom.returnDataCopy target => do
+      let ty ← TypeEnv.lookup? env target
+      if ty == Ty.bytes then some () else none
+      some (SolidCore.Solidity.Source.Stmt.returnDataTo target)
+  | AsmIdiom.revertBytes payload => do
+      let ty ← TypeEnv.lookup? env payload
+      if ty == Ty.bytes then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.revertBytes
+          (SolidCore.Solidity.Source.Expr.var payload))
+  | _ => none
 
 def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
     (storageNames : List Name) (stmt : Stmt) : Option CoreStmt :=
@@ -3859,6 +3899,37 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
             | _ => none) with
           | some coreStmt => some coreStmt
           | none => Stmt.toCore? storageNames (Stmt.expr expr)
+      | Stmt.expr
+          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
+            rhs@(Expr.call (Expr.member _ _) _))
+      | Stmt.expr
+          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
+            rhs@(Expr.callWithOptions (Expr.member _ _) _ _)) =>
+          -- TUPLE ASSIGNMENT FROM A HIGH-LEVEL EXTERNAL CALL:
+          -- `(p, ok) = q.pa();` had no lowering (only the declaration form
+          -- `(uint p, bool ok) = q.pa();` did). Perform the call, bind its
+          -- decoded returns, then assign them to the (pure) targets; holes
+          -- discard their component. solc evaluates the RHS call before the
+          -- LHS, and the targets here have no calls of their own. Any other
+          -- member call keeps the previous path.
+          match (do
+              let returnTys ←
+                Expr.externalCallDeclaredReturnTysWithKindEnv?
+                  storageNames env externalCallKindEnv rhs
+              let targets ← TupleItems.toCoreLValueTargets? storageNames lhsItems
+              if targets.length == returnTys.length && 2 <= targets.length then
+                some ()
+              else none
+              Expr.externalCallWithReturnsCoreWithKindEnv?
+                (argEnvLower := Expr.externalCallArgEnvLower storageNames env)
+                storageNames env externalCallKindEnv "__ext_tuple" returnTys rhs
+                (fun bindings =>
+                  SolidCore.Solidity.Source.Stmt.block
+                    (CoreBindingDecls.assignToTargets targets bindings))) with
+          | some coreStmt => some coreStmt
+          | none =>
+              Stmt.toCore? storageNames
+                (Stmt.expr (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
       | Stmt.expr
           (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
             (Expr.call (Expr.ident name) args)) =>
@@ -10947,6 +11018,100 @@ def Expr.callRootedPathStructDecl?
       let structName ← pathLast? path
       ContractDecls.findStructDeclByName? contracts structName
 
+/-- The struct declaration a struct type names, looked up in `scope?` first
+    (an unqualified struct in the signature of a function declared in
+    `scope?`), then by its qualifier, then anywhere in the contract set. -/
+def ContractDecls.findStructDeclForPath? (contracts : List ContractDecl)
+    (scope? : Option Name) (path : Path) : Option StructDecl := do
+  let structName ← pathLast? path
+  let inContract := fun (contractName : Name) => do
+    let decl ← ContractDecl.findByName? contracts contractName
+    decl.items.findSome? (fun item =>
+      match item with
+      | ContractItem.structDecl structDecl =>
+          if structDecl.name == structName then some structDecl else none
+      | _ => none)
+  let qualifier? :=
+    match path.segments with
+    | [contractName, _] => some contractName
+    | _ => none
+  match qualifier?.bind inContract with
+  | some found => some found
+  | none =>
+      match scope?.bind inContract with
+      | some found => some found
+      | none => ContractDecls.findStructDeclByName? contracts structName
+
+/-- The declared single return type of a VALUE-returning call that
+    `resolveStructs` cannot type, with the contract scope its struct names are
+    relative to: `abi.decode(data, (T))` (a single decoded type) and a
+    high-level external call `recv.f(..)` whose receiver is a contract
+    conversion `I(x)` or an identifier of contract type, with `f` declared
+    (single return) in that contract. -/
+def Expr.callValueReturnDeclTy? (contracts : List ContractDecl) (env : TypeEnv) :
+    Expr -> Option (Ty × Option Name)
+  | Expr.call (Expr.member (Expr.ident "abi") "decode")
+      [Arg.positional _, Arg.positional tyArg] =>
+      match tyArg with
+      | Expr.typeName ty => some (ty, none)
+      | Expr.tuple [TupleItem.value (Expr.typeName ty)] => some (ty, none)
+      | _ => none
+  | Expr.call (Expr.member recv method) _
+  | Expr.callWithOptions (Expr.member recv method) _ _ => do
+      let contractName ←
+        match recv with
+        | Expr.call (Expr.typeName (Ty.user path)) [Arg.positional _] => pathLast? path
+        | Expr.ident name => (TypeEnv.lookup? env name).bind Ty.contractName?
+        | _ => none
+      let decl ← ContractDecl.findByName? contracts contractName
+      if decl.kind == ContractKind.library then none else some ()
+      -- The external function by name; overloads are not resolved here, so
+      -- every overload must declare the same single return type.
+      let candidates := decl.items.filterMap (fun item =>
+        match item with
+        | ContractItem.function fn =>
+            if fn.name == some method && fn.kind == FunctionKind.function then
+              some fn
+            else none
+        | _ => none)
+      let returnTys := candidates.map (fun fn => fn.returns.map (·.ty))
+      match returnTys with
+      | [ty] :: rest =>
+          if rest.all (fun other => reprStr other == reprStr [ty]) then
+            some (ty, some contractName)
+          else none
+      | _ => none
+  | _ => none
+
+/-- Declared type of an access path rooted at such a value call, with the
+    struct scope of its root. -/
+def Expr.callValuePathDeclTy? (contracts : List ContractDecl) (env : TypeEnv) :
+    Expr -> Option (Ty × Option Name)
+  | call@(Expr.call _ _) => Expr.callValueReturnDeclTy? contracts env call
+  | call@(Expr.callWithOptions _ _ _) =>
+      Expr.callValueReturnDeclTy? contracts env call
+  | Expr.member base member => do
+      let (baseTy, scope?) ← Expr.callValuePathDeclTy? contracts env base
+      let path ← Ty.structPath? baseTy
+      let decl ← ContractDecls.findStructDeclForPath? contracts scope? path
+      let field ← StructDecl.field? decl member
+      some (field.ty, scope?)
+  | Expr.index base _ => do
+      let (baseTy, scope?) ← Expr.callValuePathDeclTy? contracts env base
+      match baseTy with
+      | Ty.array elementTy _ => some (elementTy, scope?)
+      | _ => none
+  | _ => none
+
+/-- Struct-typed access path rooted at such a value call
+    (`abi.decode(d, (P)).b`, `I(x).g().inner.c`): the struct declaration
+    the path points at. -/
+def Expr.callValuePathStructDecl? (contracts : List ContractDecl)
+    (env : TypeEnv) (expr : Expr) : Option StructDecl := do
+  let (ty, scope?) ← Expr.callValuePathDeclTy? contracts env expr
+  let path ← Ty.structPath? ty
+  ContractDecls.findStructDeclForPath? contracts scope? path
+
 def UsingFunction.rewriteExternalCall? (contracts : List ContractDecl)
     (freeFunctions : List FunctionDecl)
     (env : TypeEnv) (receiver : Expr) (method : Name)
@@ -11279,11 +11444,17 @@ def Expr.expandUsingFuel :
           -- The same holds for a member further down a call-rooted path
           -- (`f(s).m[k].a`, `f(s).d.a`): type the path from the callee's
           -- declared return (`Expr.callRootedPathStructDecl?`).
+          -- And for a member of a struct VALUE returned by `abi.decode` or by
+          -- a high-level external call (`abi.decode(d, (P)).b`,
+          -- `I(x).g().b`): type it from the decoded type / the callee's
+          -- declared return (`Expr.callValuePathStructDecl?`).
           let structDecl? :=
             match Expr.callSingleStorageStructReturnDecl? contracts freeFunctions base with
             | some structDecl => some structDecl
             | none =>
-                Expr.callRootedPathStructDecl? contracts freeFunctions base
+                match Expr.callRootedPathStructDecl? contracts freeFunctions base with
+                | some structDecl => some structDecl
+                | none => Expr.callValuePathStructDecl? contracts env base
           match structDecl? with
           | some structDecl =>
               match StructDecl.fieldIndex? structDecl member with

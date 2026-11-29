@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/openzeppelin-authority-utils/out"
+cache_path = "../../.foundry-suites/openzeppelin-authority-utils/cache"
+evm_version = "cancun"

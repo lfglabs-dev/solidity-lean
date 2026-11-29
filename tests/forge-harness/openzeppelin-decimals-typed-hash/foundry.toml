@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/openzeppelin-decimals-typed-hash/out"
+cache_path = "../../.foundry-suites/openzeppelin-decimals-typed-hash/cache"
+evm_version = "cancun"

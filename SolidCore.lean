@@ -1,4 +1,5 @@
 import SolidCore.Solidity.Checked
+import SolidCore.Solidity.LoweringDiagnostic
 import SolidCore.Solidity.AdoptionLaws
 import SolidCore.Solidity.FuelMonotonicity
 import SolidCore.Solidity.Interaction
@@ -164,3 +165,20 @@ import SolidCore.Witness.StorageCallRootedPath
 import SolidCore.Witness.Erc7201NamespacedStorage
 import SolidCore.Witness.OpenZeppelinUpgradeableErc20Ownable
 import SolidCore.Witness.EncodeCallBuiltinMemberNames
+import SolidCore.Witness.LoweringDiagnostic
+import SolidCore.Witness.LiteralBaseExponent
+import SolidCore.Witness.InterfaceScopedTypes
+import SolidCore.Witness.InheritedGetterImplementation
+import SolidCore.Witness.ConstantSelectorPacking
+import SolidCore.Witness.ExternalCallReceiverCall
+import SolidCore.Witness.ConditionalExternalCall
+import SolidCore.Witness.StructMemberOfCallResult
+import SolidCore.Witness.AsmPureYulMath
+import SolidCore.Witness.Erc7201SlotVariable
+import SolidCore.Witness.AsmPanicMulDiv
+import SolidCore.Witness.SafeErc20Calls
+import SolidCore.Witness.AuthorityUtilsCalls
+import SolidCore.Witness.EnumerableSetValues
+import SolidCore.Witness.DecimalsTypedHash
+import SolidCore.Witness.AsmTransientSlots
+import SolidCore.Witness.AddressLowLevelCalls
