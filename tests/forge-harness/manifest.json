@@ -16019,6 +16019,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "using-on-library-getter-path",
+   "description": "USING-FOR CALL, INSIDE A LIBRARY, ON A MEMBER OF ANOTHER LIBRARY'S STORAGE-GETTER RESULT: require(Layout.get().members.add(v), AlreadyRegistered(v)); failed to lower. Expanding the library's own using directives first rewrites Layout.get() to its inlined-helper name, which the receiver typing did not know, so .add was never attached. The expansion's function scope now lists the inline library functions under their helper names (signatures only). Covers the custom-error require form (passing and reverting), a returned using call, a using view, and a counter in the same getter's struct. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/using-on-library-getter-path",
+    "match_contract": "UsingOnLibraryGetterPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-on-library-getter-path/src/UsingOnLibraryGetterPath.sol",
+    "contract": "GetterPathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingOnLibraryGetterPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "getterPathMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingOnLibraryGetterPath.getterPathMatchOn SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

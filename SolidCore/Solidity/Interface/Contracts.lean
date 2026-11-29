@@ -574,6 +574,33 @@ def FunctionDecls.libraryHelperFunctionsFor (libraryName : Name)
           | none => tail
       | none => tail
 
+/-- The inline library functions of `contracts` under their helper names
+    (`libraryHelperNameForIndex`, the names `L.f(...)` calls are rewritten to),
+    signatures only. -/
+def ContractDecls.libraryHelperSignatures (contracts : List ContractDecl) :
+    List FunctionDecl :=
+  concatMapList
+    (fun decl =>
+      if ContractDecl.isLibrary decl then
+        let (out, _) :=
+          (ContractDecl.directOrdinaryFunctions decl).foldl
+            (fun (acc : List FunctionDecl × List Name) fn =>
+              let (out, seen) := acc
+              match fn.name with
+              | some functionName =>
+                  if FunctionDecl.isInlineLibraryFunction fn then
+                    let helperName :=
+                      libraryHelperNameForIndex decl.name functionName
+                        (namesCount functionName seen)
+                    (out ++ [{ fn with name := some helperName, body := none }],
+                      functionName :: seen)
+                  else (out, seen)
+              | none => (out, seen))
+            ([], [])
+        out
+      else [])
+    contracts
+
 /-- The library functions that are inlined as helpers, with each library's own
     `using` directives expanded. `externalTypeEnv` (the external-call entries of
     the type environment) lets a `using` function attach to the result of a
@@ -588,8 +615,12 @@ def ContractDecl.libraryHelperFunctions
       if ContractDecl.isLibrary decl then
         let functions := ContractDecl.directOrdinaryFunctions decl
         let usingDecls := ContractDecl.directUsingDecls decl
+        -- The expansion rewrites a library-qualified call `L.f()` to its
+        -- helper name; the helpers' signatures under those names let the
+        -- `using` receiver typing see through it (`L.get().field.add(x)`).
         let usingFunctionScope :=
-          concatMapList ContractDecl.directOrdinaryFunctions contracts
+          concatMapList ContractDecl.directOrdinaryFunctions contracts ++
+            ContractDecls.libraryHelperSignatures contracts
         let functions :=
           functions.map
             (FunctionDecl.expandUsingSurface

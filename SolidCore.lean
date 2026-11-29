@@ -193,3 +193,4 @@ import SolidCore.Witness.TupleReturnStorageCallPath
 import SolidCore.Witness.InternalCallStorageArgCapture
 import SolidCore.Witness.LibraryStructNameScope
 import SolidCore.Witness.LibraryStructFieldScope
+import SolidCore.Witness.UsingOnLibraryGetterPath
