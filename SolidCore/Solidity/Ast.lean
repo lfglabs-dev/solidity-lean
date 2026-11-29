@@ -422,6 +422,24 @@ inductive AsmIdiom where
   /-- `target := tload(slot)` of two `uint256` locals; produced by
       expansion, lowered to the core statement `transientLoadWord`. -/
   | transientLoad : Name -> Name -> AsmIdiom
+  /-- `size := returndatasize()` (OpenZeppelin `LowLevelCall.returnDataSize`,
+      `size` a `uint256` local): the length of the returndata of the last
+      external call. Lowered to the core statement `returnDataSizeTo`. -/
+  | returnDataSize : Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.returnData` (`result` a `bytes memory`
+      local): a copy of the returndata of the last external call. Lowered to
+      the core statement `returnDataTo`. -/
+  | returnDataCopy : Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.callNoReturn(target, value, data)` and
+      `staticcallNoReturn(target, data)` (`success target value? data`):
+      the call with no output area. Meaning: the Solidity low-level call
+      (`staticcall` when there is no value), keeping only its success flag;
+      the returndata buffer it leaves is what `returnDataSize`/
+      `returnDataCopy` read. -/
+  | callNoOutput : Name -> Name -> Option Name -> Name -> AsmIdiom
+  /-- OpenZeppelin `LowLevelCall.bubbleRevert()`: revert with the returndata
+      of the last external call. -/
+  | bubbleReturnData : AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where

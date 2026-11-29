@@ -50,7 +50,7 @@ ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescripti
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
-    ('AssemblyIdiom', 'idiom'): {'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'transientYul', 'typedDataHash'},
+    ('AssemblyIdiom', 'idiom'): {'bubbleReturnData', 'callNoOutput', 'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'returnDataCopy', 'returnDataSize', 'revertBytes', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'transientYul', 'typedDataHash'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -1274,6 +1274,70 @@ def match_typed_data_hash(node, function, declarations):
             "lean": f"AsmIdiom.typedDataHash {digest} {domain} {struct_hash}"}
 
 
+def match_call_no_output(node, function, declarations):
+    """OpenZeppelin v5.6+ `LowLevelCall.callNoReturn(target, value, data)` /
+    `staticcallNoReturn(target, data)`: a call with no output area whose
+    success flag is the only result."""
+    found = _match_template(node, function, declarations,
+                            "@0 := call(gas(),@1,@2,add(@3,32),mload(@3),0,0)",
+                            ["bool", "address", "uint256", "bytesMemory"])
+    if found is not None:
+        success, target, value, data = (lean_string(x["name"]) for x in found)
+        return {"idiom": "callNoOutput",
+                "lean": f"AsmIdiom.callNoOutput {success} {target} (some {value}) {data}"}
+    found = _match_template(node, function, declarations,
+                            "@0 := staticcall(gas(),@1,add(@2,32),mload(@2),0,0)",
+                            ["bool", "address", "bytesMemory"])
+    if found is not None:
+        success, target, data = (lean_string(x["name"]) for x in found)
+        return {"idiom": "callNoOutput",
+                "lean": f"AsmIdiom.callNoOutput {success} {target} none {data}"}
+    return None
+
+
+def match_return_data_size(node, function, declarations):
+    """`LowLevelCall.returnDataSize`: `size := returndatasize()`."""
+    found = _match_template(node, function, declarations, "@0 := returndatasize()", ["uint256"])
+    if found is None:
+        return None
+    return {"idiom": "returnDataSize", "lean": f"AsmIdiom.returnDataSize {lean_string(found[0]['name'])}"}
+
+
+RETURN_DATA_TEMPLATE = (
+    "@0 := mload(64);mstore(@0,returndatasize());returndatacopy(add(@0,32),0,returndatasize());"
+    "mstore(64,add(@0,add(32,returndatasize())))")
+
+
+def match_return_data_copy(node, function, declarations):
+    """`LowLevelCall.returnData`: a fresh `bytes memory` holding the
+    returndata of the last call."""
+    found = _match_template(node, function, declarations, RETURN_DATA_TEMPLATE, ["bytesMemory"])
+    if found is None:
+        return None
+    return {"idiom": "returnDataCopy", "lean": f"AsmIdiom.returnDataCopy {lean_string(found[0]['name'])}"}
+
+
+def match_bubble_return_data(node, function, declarations):
+    """`LowLevelCall.bubbleRevert()` (revert with the last call's returndata)
+    and `bubbleRevert(bytes memory returndata)` (revert with those bytes)."""
+    found = _match_template(node, function, declarations,
+                            "let %0 := mload(64);returndatacopy(%0,0,returndatasize());revert(%0,returndatasize())",
+                            [])
+    if found is not None:
+        return {"idiom": "bubbleReturnData", "lean": "AsmIdiom.bubbleReturnData"}
+    return None
+
+
+def match_revert_bytes(node, function, declarations):
+    """`LowLevelCall.bubbleRevert(bytes memory returndata)`:
+    `revert(add(returndata, 0x20), mload(returndata))`, revert with exactly
+    the bytes of a `bytes memory` local."""
+    found = _match_template(node, function, declarations, "revert(add(@0,32),mload(@0))", ["bytesMemory"])
+    if found is None:
+        return None
+    return {"idiom": "revertBytes", "lean": f"AsmIdiom.revertBytes {lean_string(found[0]['name'])}"}
+
+
 # The closed idiom registry: name -> structural matcher. A matcher returns the
 # `AssemblyIdiom` payload (its `idiom` field equal to the registry key) or None.
 ASSEMBLY_IDIOMS: dict[str, Any] = {
@@ -1287,6 +1351,11 @@ ASSEMBLY_IDIOMS: dict[str, Any] = {
     "staticcallUint8": match_staticcall_uint8,
     "typedDataHash": match_typed_data_hash,
     "transientYul": match_transient_yul,
+    "callNoOutput": match_call_no_output,
+    "returnDataSize": match_return_data_size,
+    "returnDataCopy": match_return_data_copy,
+    "bubbleReturnData": match_bubble_return_data,
+    "revertBytes": match_revert_bytes,
 }
 
 
@@ -1301,7 +1370,8 @@ def asm_idiom_stmt(node: dict[str, Any]) -> str:
         return f"Stmt.asmIdiom (AsmIdiom.storageSlotBind {lean_string(target)} {slot})"
     if idiom in ASSEMBLY_IDIOMS:
         term = node.get("lean")
-        if not isinstance(term, str) or not term.startswith(f"AsmIdiom.{idiom} "):
+        if not isinstance(term, str) or not (term == f"AsmIdiom.{idiom}"
+                                             or term.startswith(f"AsmIdiom.{idiom} ")):
             fail(f"malformed {idiom} assembly idiom")
         return f"Stmt.asmIdiom ({term})"
     fail(f"unknown assembly idiom {idiom!r}")

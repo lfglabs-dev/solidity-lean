@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/openzeppelin-address-low-level-calls/out"
+cache_path = "../../.foundry-suites/openzeppelin-address-low-level-calls/cache"
+evm_version = "cancun"

@@ -1246,6 +1246,14 @@ structure Runtime where
   memory : MemoryMap := {}
   nextMemory : Nat := 0
   nextMemoryByte : Nat := 0x80
+  /-- The EVM returndata buffer of the current frame: the output of the last
+      external interaction (call of any kind, or a failed creation's revert
+      data; empty after a successful creation). A frame's runtime is built
+      fresh at each external entry, so the buffer starts empty there;
+      internal calls keep it (`internalCallEnter?`/`internalCallFinish`
+      update only `locals`). Read only by the assembly idioms
+      `returnDataSize`/`returnDataCopy` (`docs/assembly-idioms.md`). -/
+  returnData : List Byte := []
   deriving Repr
 
 def Runtime.ofState (state : State) : Runtime :=
@@ -1281,7 +1289,12 @@ def Runtime.recordExternalInteraction
     state :=
       { runtime.state with
         externalInteractions :=
-          runtime.state.externalInteractions ++ [interaction] } }
+          runtime.state.externalInteractions ++ [interaction] }
+    returnData :=
+      match interaction with
+      | ExternalInteraction.lowLevelCall result => result.output
+      | ExternalInteraction.contractCreation result =>
+          if result.success then [] else result.output }
 
 def Runtime.pushScope (runtime : Runtime) : Runtime :=
   { runtime with locals := [] :: runtime.locals }
@@ -8849,6 +8862,11 @@ inductive Stmt where
   /-- Yul `x := tload(slot)` into the `uint256` local `x`
       (`docs/assembly-idioms.md`, `transientYul`). -/
   | transientLoadWord : String -> Expr -> Stmt
+  /-- Yul `x := returndatasize()` into the `uint256` local `x`. -/
+  | returnDataSizeTo : String -> Stmt
+  /-- A copy of the returndata buffer into the `bytes memory` local `x`
+      (OpenZeppelin `LowLevelCall.returnData`). -/
+  | returnDataTo : String -> Stmt
   | emitEvent : String -> List Expr -> Stmt
   | selfdestruct : Expr -> Stmt
   | checked : Stmt -> Stmt
@@ -9351,6 +9369,8 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
   | Stmt.transientLoadWord target slot =>
       Stmt.transientLoadWord target
         (Expr.normalizeStorageValueUses StoragePosition.valueUse slot)
+  | Stmt.returnDataSizeTo target => Stmt.returnDataSizeTo target
+  | Stmt.returnDataTo target => Stmt.returnDataTo target
   | Stmt.revert name args =>
       -- Custom-error revert args are ABI-encoded: value-use (#8).
       Stmt.revert name
@@ -10968,6 +10988,15 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
                       pure (Result.reverted runtime' RevertData.typeMismatch)
               | Except.error err => pure (Result.reverted runtime' err)
           | Except.error err => pure (Result.reverted runtime err)
+      | Stmt.returnDataSizeTo target =>
+          match runtime.assignLocal? target
+              (Value.word runtime.returnData.length) with
+          | some updated => pure (Result.normal updated)
+          | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.returnDataTo target =>
+          match runtime.assignLocal? target (Value.bytes runtime.returnData) with
+          | some updated => pure (Result.normal updated)
+          | none => pure (Result.reverted runtime RevertData.typeMismatch)
       | Stmt.revertBytes bytesExpr => do
           match ← (Expr.eval
               context runtime bytesExpr).caught with

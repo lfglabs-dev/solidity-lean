@@ -11047,6 +11047,13 @@ def checkAsmIdiom (env : CheckEnv) :
           env.lookupVar? target == some (Solidity.Ty.uint 256))
         (TypeError.unsupported
           "assembly idiom: transient load operands are not uint256 locals")
+  | Solidity.AsmIdiom.returnDataSize target => do
+      require (env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported "assembly idiom: returndata size target is not a uint256 local")
+  | Solidity.AsmIdiom.returnDataCopy target => do
+      require (env.lookupVar? target == some Solidity.Ty.bytes &&
+          env.lookupLocalDataLocation? target == some Solidity.DataLocation.memory)
+        (TypeError.unsupported "assembly idiom: returndata target is not a bytes memory local")
   | Solidity.AsmIdiom.revertBytes payload => do
       require (env.lookupVar? payload == some Solidity.Ty.bytes &&
           env.lookupLocalDataLocation? payload == some Solidity.DataLocation.memory)

@@ -219,6 +219,23 @@ def AsmIdiom.expand? (inUnchecked : Bool) : AsmIdiom -> Option Stmt
   | AsmIdiom.storageSlotBindVar _ _ => none
   | AsmIdiom.revertBytes _ => none
   | AsmIdiom.transientStore _ _ => none
+  | AsmIdiom.returnDataSize _ => none
+  | AsmIdiom.returnDataCopy _ => none
+  | AsmIdiom.callNoOutput success target value? data =>
+      let call :=
+        match value? with
+        | some value =>
+            Expr.callWithOptions (Expr.member (asAddress target) "call")
+              [CallOption.named "value" (ident value)] [Arg.positional (ident data)]
+        | none => callMember (asAddress target) "staticcall" [ident data]
+      some (Stmt.block
+        [ declCallResult okName retName call
+        , assignStmt (ident success) (ident okName) ])
+  | AsmIdiom.bubbleReturnData =>
+      some (Stmt.block
+        [ Stmt.varDecl [bytesBinding payloadName] none
+        , Stmt.asmIdiom (AsmIdiom.returnDataCopy payloadName)
+        , Stmt.asmIdiom (AsmIdiom.revertBytes payloadName) ])
   | AsmIdiom.transientLoad _ _ => none
   | AsmIdiom.transientYul body => do
       let body ← body.mapM (YulStmt.toSolidityFuel asmIdiomExpandFuel)

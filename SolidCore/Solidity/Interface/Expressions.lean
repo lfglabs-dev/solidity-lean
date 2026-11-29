@@ -4645,6 +4645,10 @@ def Stmt.renameIdentsFuel : Nat -> NameAliasEnv -> Stmt -> Stmt
           (NameAliasEnv.resolve env slotVar))
   | _ + 1, env, Stmt.asmIdiom (AsmIdiom.revertBytes payload) =>
       Stmt.asmIdiom (AsmIdiom.revertBytes (NameAliasEnv.resolve env payload))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.returnDataSize target) =>
+      Stmt.asmIdiom (AsmIdiom.returnDataSize (NameAliasEnv.resolve env target))
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.returnDataCopy target) =>
+      Stmt.asmIdiom (AsmIdiom.returnDataCopy (NameAliasEnv.resolve env target))
   | _ + 1, env, Stmt.asmIdiom (AsmIdiom.transientStore slot value) =>
       Stmt.asmIdiom (AsmIdiom.transientStore (NameAliasEnv.resolve env slot)
         (NameAliasEnv.resolve env value))

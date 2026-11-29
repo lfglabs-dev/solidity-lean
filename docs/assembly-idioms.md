@@ -355,6 +355,38 @@ SafeERC20 block, a 32-byte output area for the staticcall, another length
 bound for `tryGetDecimals`, another prefix for the typed-data hash, and a
 `values` block whose arrays are used afterwards.
 
+### `LowLevelCall`: calls and the returndata buffer
+
+OpenZeppelin v5.6+ `LowLevelCall` separates a call from the reads of its
+returndata: `callNoReturn`/`staticcallNoReturn` call with no output area,
+and `returnDataSize`, `returnData` and `bubbleRevert()` read the EVM
+returndata buffer later, in another function (`Address.functionCall` and
+friends). Their meaning depends on the last call made, so SolidCore keeps
+that buffer: `Runtime.returnData` is the output of the last recorded external
+interaction (any call kind; a failed creation's revert data; empty after a
+successful creation). A frame's runtime is built fresh at each external entry,
+so the buffer starts empty there, as an EVM frame's does; internal calls keep
+it.
+
+| Idiom | Block | Meaning |
+| --- | --- | --- |
+| `callNoOutput success target (some value) data` | `success := call(gas(), target, value, add(data, 0x20), mload(data), 0x00, 0x00)` | `(bool ok, bytes memory ret) = address(target).call{value: value}(data); success = ok;` |
+| `callNoOutput success target none data` | the same with `staticcall` | `address(target).staticcall(data)` |
+| `returnDataSize size` (leaf) | `size := returndatasize()` | core `returnDataSizeTo`: `size = State.returnData.length` |
+| `returnDataCopy result` (leaf) | `result := mload(0x40)`, length and `returndatacopy` into it, bump the free pointer | core `returnDataTo`: `result` = a fresh copy of `State.returnData` |
+| `bubbleReturnData` | `returndatacopy(fmp, 0, returndatasize()) revert(fmp, returndatasize())` | `bytes memory p; returnDataCopy p; revertBytes p` |
+| `revertBytes r` | `revert(add(r, 0x20), mload(r))` | revert with exactly `r` |
+
+The Solidity low-level call records its interaction and so sets the buffer,
+like the block's `call`. Precompile answers that SolidCore computes without a
+recorded interaction do not set the buffer; no corpus reads the buffer after
+one. Evidence: `openzeppelin-address-low-level-calls` /
+`SolidCore.Witness.AddressLowLevelCalls` (verbatim v5.7.0 `Address`
+`functionCall`, `functionCallWithValue`, `functionStaticCall`, `sendValue`,
+`verifyCallResultFromTarget`; the buffer at entry and after a high-level
+call); near misses (an output area, `returndatasize()` plus one, a fixed
+revert length) in `tests/test_assembly_idioms.py`.
+
 ### `storageSlotBindVar`: the slot in a variable
 
 OpenZeppelin Contracts from v5.3 read the `Initializable` namespace slot from
@@ -420,7 +452,5 @@ near miss "parameter slot" is now an accepted form of this entry.
   the same, but no corpus pins it yet.
 * `StorageSlot`'s `string storage`/`bytes storage` overloads
   (`r.slot := store.slot`), which alias another storage variable's slot.
-* Assembly that reads `returndatasize()` or copies returndata outside the
-  block that made the call (`LowLevelCall.returnDataSize`/`returnData`/
-  `bubbleRevert`): the meaning depends on the last call made anywhere, which
-  SolidCore's per-call requests do not keep.
+* Other uses of the returndata buffer (`returndatacopy` at an offset, reads
+  of a partial buffer) and `delegatecall` (`LowLevelCall.delegatecallNoReturn`).

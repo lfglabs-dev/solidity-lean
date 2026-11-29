@@ -15678,6 +15678,41 @@
      }
     ]
    }
+  },
+  {
+   "name": "openzeppelin-address-low-level-calls",
+   "description": "RETURNDATA BUFFER AND LOWLEVELCALL IDIOMS (callNoOutput, returnDataSize, returnDataCopy, bubbleReturnData, revertBytes; docs/assembly-idioms.md): State.returnData holds the output of the last recorded external interaction and is emptied at each external entry; OpenZeppelin LowLevelCall callNoReturn/staticcallNoReturn expand to Solidity low-level calls and returnDataSize/returnData/bubbleRevert read the buffer. Verbatim OpenZeppelin Contracts v5.7.0 Address functionCall/functionCallWithValue/functionStaticCall/sendValue/verifyCallResultFromTarget against etched callees returning two words, nothing, revert data, an empty revert, three bytes, and an account without code (AddressEmptyCode, FailedCall, InsufficientBalance, bubbled data), plus the buffer at entry and after a high-level call. Forge pins success and exact returndata per step; the Lean witness replays the same calldata under fail-closed scripted responders, value included.",
+   "forge": {
+    "root": "tests/forge-harness/openzeppelin-address-low-level-calls",
+    "match_contract": "AddressLowLevelCallsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/openzeppelin-address-low-level-calls/src/AddressLowLevelCalls.sol",
+    "contract": "Forwarder",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AddressLowLevelCalls"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AddressLowLevelCalls.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AddressLowLevelCalls.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

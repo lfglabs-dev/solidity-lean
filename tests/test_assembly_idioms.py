@@ -426,7 +426,7 @@ def test_template_near_misses_keep_todays_rejection(tmp_path, name):
     assert gate.detect_inline_assembly(reg.entry_by_id('X-ASM'), src)
 
 
-# --- transient storage (`transientYul`) ----------------------------------------
+# --- transient storage (`transientYul`) and returndata (`LowLevelCall`) --------
 
 TRANSIENT_ACCEPTED = {
     'offset-store': ('bytes32 base = LOC; assembly { tstore(add(base, a), b) }', 'uint256 a, uint256 b', 'uint256 r', ''),
@@ -467,3 +467,49 @@ def test_transient_yul_near_misses_keep_todays_rejection(tmp_path, name):
         IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
     assert str(exc.value) == expected
 
+
+LLC = {
+    'call': ('function c(address t, uint256 v, bytes memory d) internal returns (bool s) '
+             '{{ assembly ("memory-safe") {{ s := call(gas(), t, v, add(d, 0x20), mload(d), 0x00, {out}) }} }}\n'
+             'function run(address t) external returns (bool) {{ return c(t, 0, hex"01"); }}'),
+    'size': ('function z() internal view returns (uint256 n) {{ assembly ("memory-safe") {{ n := {expr} }} }}\n'
+             'function run() external view returns (uint256) {{ return z(); }}'),
+    'bubble': ('function b() internal pure {{ assembly ("memory-safe") {{ let p := mload(0x40) '
+               'returndatacopy(p, 0x00, returndatasize()) revert(p, {len}) }} }}\n'
+               'function run() external pure {{ b(); }}'),
+    'bubble-bytes': ('function b(bytes memory r) internal pure {{ assembly ("memory-safe") {{ revert(add(r, 0x20), {len}) }} }}\n'
+                     'function run() external pure {{ b(hex"01"); }}'),
+}
+LLC_ACCEPTED = {
+    'call-no-output': (LLC['call'].format(out='0x00'), 'callNoOutput'),
+    'returndatasize': (LLC['size'].format(expr='returndatasize()'), 'returnDataSize'),
+    'bubble-returndata': (LLC['bubble'].format(len='returndatasize()'), 'bubbleReturnData'),
+    'bubble-bytes': (LLC['bubble-bytes'].format(len='mload(r)'), 'revertBytes'),
+}
+LLC_NEAR_MISSES = {
+    'call-with-output': LLC['call'].format(out='0x20'),
+    'size-plus-one': LLC['size'].format(expr='add(returndatasize(), 1)'),
+    'bubble-fixed-length': LLC['bubble'].format(len='0x20'),
+    'bubble-bytes-fixed-length': LLC['bubble-bytes'].format(len='0x20'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(LLC_ACCEPTED))
+def test_low_level_call_idioms_accept(tmp_path, name):
+    body, idiom = LLC_ACCEPTED[name]
+    path = tmp_path / f'{name}.sol'
+    path.write_text(lib_unit(body))
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    lean = IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert lean.count(f'Stmt.asmIdiom (AsmIdiom.{idiom}') == 1
+
+
+@pytest.mark.parametrize('name', sorted(LLC_NEAR_MISSES))
+def test_low_level_call_near_misses_keep_todays_rejection(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(lib_unit(LLC_NEAR_MISSES[name]))
+    expected = raw_exclusion_message(path)
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    with pytest.raises(IMPORTER.ImportError) as exc:
+        IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert str(exc.value) == expected
