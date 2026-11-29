@@ -197,3 +197,4 @@ import SolidCore.Witness.UsingOnLibraryGetterPath
 import SolidCore.Witness.GetterPathStructScope
 import SolidCore.Witness.InternalGetterQualifiedStruct
 import SolidCore.Witness.ReturnConditionalTupleCall
+import SolidCore.Witness.TupleAssignNestedCallArg

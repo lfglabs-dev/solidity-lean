@@ -3944,7 +3944,19 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                   internalFuel storageRefEnv env externalCallKindEnv storageNames
                   modifiers functions freeFunctions name args targets with
               | some coreStmt => some coreStmt
-              | none => Stmt.toCore? storageNames fallback
+              | none =>
+                  -- An argument that is itself an internal call
+                  -- (`(a, b) = f(g(x));`): hoist it into a temp first, in
+                  -- solc's left-to-right argument order, then lower the
+                  -- residual assignment through this arm.
+                  match Stmt.argPositionHoist? internalFuel storageRefEnv env
+                      externalCallKindEnv storageNames modifiers functions
+                      freeFunctions returnTys (Expr.call (Expr.ident name) args)
+                      (fun e =>
+                        Stmt.expr
+                          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign e)) with
+                  | some coreStmt => some coreStmt
+                  | none => Stmt.toCore? storageNames fallback
           | none =>
               -- TUP-IDX (direct-call RHS): an LHS component is indexed by an
               -- internal call — `(m[k()], arr[j()]) = two()`. The pure lvalue

@@ -16155,6 +16155,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "tuple-assign-nested-call-arg",
+   "description": "TUPLE ASSIGNMENT FROM A CALL WITH A NESTED CALL ARGUMENT: (v, ok) = f(g(x)) to existing variables, with f internal or a library function, did not lower: the internal-call tuple-assignment arm lowered only call-free arguments (the declaration form did lower). When that arm declines, the nested argument calls are hoisted into temps in solc's left-to-right order (Stmt.argPositionHoist?, as for return f(g(x))) and the residual assignment is lowered by the same arm. Covers a using-for call on a storage pointer advancing a memory cursor as a named argument inside a loop, observable left-to-right argument order through a state trace, a call nested two deep in an argument, and a checked uint8 overflow inside an argument call. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-assign-nested-call-arg",
+    "match_contract": "TupleAssignNestedCallArgForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-assign-nested-call-arg/src/TupleAssignNestedCallArg.sol",
+    "contract": "TupleAssignTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleAssignNestedCallArg"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tupleAssignMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleAssignNestedCallArg.tupleAssignMatchOn SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
