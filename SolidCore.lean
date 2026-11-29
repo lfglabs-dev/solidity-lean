@@ -173,3 +173,4 @@ import SolidCore.Witness.ConstantSelectorPacking
 import SolidCore.Witness.ExternalCallReceiverCall
 import SolidCore.Witness.ConditionalExternalCall
 import SolidCore.Witness.StructMemberOfCallResult
+import SolidCore.Witness.AsmPureYulMath

@@ -15399,6 +15399,41 @@
      }
     ]
    }
+  },
+  {
+   "name": "asm-pure-yul-math",
+   "description": "MEMORY-FREE YUL IDIOM (pureYul, docs/assembly-idioms.md): an inline-assembly block of single-variable let, assignment, if and nested blocks over number literals, Yul locals, value-typed function locals and the pure word builtins (add sub mul div mod addmod mulmod lt gt eq iszero and or xor not shl shr) is rewritten to AsmIdiom.pureYul and expanded before typechecking into unchecked uint256 Solidity with Yul's results (div/mod/addmod/mulmod by zero give 0, shifts >= 256 give 0). Reaches verbatim OpenZeppelin Contracts v5.7.0 SafeCast.toUint(bool), Math.tryMul and Math.mul512 through min/max/ternary/saturatingMul (rest of the libraries removed by the importer's entry-point pruning), plus made-up blocks for every builtin, zero divisors, large shifts, nested scopes, if, narrow/signed/address/bytes4/bool reads, int256/bytes32/bool targets, a block inside unchecked and a let without value. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-pure-yul-math",
+    "match_contract": "AsmPureYulMathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-pure-yul-math/src/AsmPureYulMath.sol",
+    "contract": "WordMathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmPureYulMath",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmPureYulMath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmPureYulMath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmPureYulMath.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmPureYulMath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

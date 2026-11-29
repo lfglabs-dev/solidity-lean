@@ -185,3 +185,84 @@ def test_offset_assignment_is_a_solc_rejection(tmp_path):
     with pytest.raises(IMPORTER.ImportError) as exc:
         IMPORTER.run_solc_ast(SOLC, path)
     assert 'Only .slot can be assigned to.' in str(exc.value)
+
+
+# --- memory-free Yul (`pureYul`) ---------------------------------------------
+
+def pure_unit(body: str, params: str = 'uint256 a, uint256 b',
+              returns: str = 'uint256 r', mutability: str = 'pure') -> str:
+    return f'''// SPDX-License-Identifier: MIT
+pragma solidity 0.8.35;
+contract Probe {{
+    uint256 private stored;
+    uint256 private constant K = 7;
+    function f({params}) external {mutability} returns ({returns}) {{
+        {body}
+    }}
+}}
+'''
+
+
+PURE_ACCEPTED = {
+    'to-uint': ('assembly ("memory-safe") { r := iszero(iszero(c)) }', 'bool c'),
+    'mul512': ('assembly { let mm := mulmod(a, b, not(0)) r := sub(sub(mm, mul(a, b)), lt(mm, mul(a, b))) }',),
+    'if-and-scopes': ('assembly { let t := 1 if gt(a, b) { let u := 2 t := add(t, u) } { let u := 3 t := mul(t, u) } r := t }',),
+    'bool-target': ('assembly { ok := or(eq(div(a, b), 1), iszero(b)) }', 'uint256 a, uint256 b', 'bool ok'),
+    'int-target': ('assembly { r := not(a) }', 'uint256 a', 'int256 r'),
+    'bytes32-target': ('assembly { r := shl(8, a) }', 'uint256 a', 'bytes32 r'),
+    'narrow-reads': ('assembly { r := add(add(x, y), add(z, add(v, c))) }',
+                     'uint8 x, int16 y, address z, bytes4 v, bool c'),
+    'local-variable': ('uint256 t = a; assembly { t := add(t, b) } r = t;',),
+    'let-without-value': ('assembly { let v r := add(v, a) }',),
+    'in-unchecked': ('unchecked { assembly { r := sub(a, b) } }',),
+}
+
+PURE_NEAR_MISSES = {
+    'mload': 'assembly { r := mload(0x40) }',
+    'sstore': ('assembly { sstore(0, a) }', 'uint256 a, uint256 b', 'uint256 r', ''),
+    'expression-statement': 'assembly { pop(add(a, b)) }',
+    'for-loop': 'assembly { for { let i := 0 } lt(i, a) { i := add(i, 1) } { r := add(r, b) } }',
+    'switch': 'assembly { switch a case 0 { r := 1 } default { r := 2 } }',
+    'yul-function': 'assembly { function g(x) -> y { y := x } r := g(a) }',
+    'unsupported-builtin': 'assembly { r := exp(a, b) }',
+    'signed-builtin': 'assembly { r := sar(a, b) }',
+    'environment-read': ('assembly { r := caller() }', 'uint256 a, uint256 b', 'uint256 r', 'view'),
+    'narrow-target': ('assembly { r := add(a, b) }', 'uint256 a, uint256 b', 'uint8 r'),
+    'address-target': ('assembly { r := a }', 'uint256 a, uint256 b', 'address r'),
+    'bool-target-not-boolean': ('assembly { r := add(a, b) }', 'uint256 a, uint256 b', 'bool r'),
+    'multi-variable-let': 'assembly { let x, y r := add(a, y) }',
+    'state-variable-slot': ('assembly { r := sload(stored.slot) }', 'uint256 a, uint256 b', 'uint256 r', 'view'),
+    'constant-reference': 'assembly { r := add(a, K) }',
+    'string-literal': 'assembly { r := "ab" }',
+}
+
+
+def _pure_args(spec):
+    if isinstance(spec, str):
+        return (spec,)
+    return spec
+
+
+@pytest.mark.parametrize('name', sorted(PURE_ACCEPTED))
+def test_pure_yul_accepts(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(pure_unit(*PURE_ACCEPTED[name]))
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    lean = IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert lean.count('Stmt.asmIdiom (AsmIdiom.pureYul') == 1
+    assert IMPORTER.frontend_coverage(ast)['excluded'] == {}
+
+
+@pytest.mark.parametrize('name', sorted(PURE_NEAR_MISSES))
+def test_pure_yul_near_misses_keep_todays_rejection(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(pure_unit(*_pure_args(PURE_NEAR_MISSES[name])))
+    expected = raw_exclusion_message(path)
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    with pytest.raises(IMPORTER.ImportError) as exc:
+        IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert str(exc.value) == expected
+    from contest import reject_gate as gate
+    from contest import exclusion_register as reg
+    src = gate.SourceAst(source=str(path), ast=ast)
+    assert gate.detect_inline_assembly(reg.entry_by_id('X-ASM'), src)

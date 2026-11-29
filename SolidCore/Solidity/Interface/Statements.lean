@@ -3628,6 +3628,7 @@ def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
       some
         (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlot target slot
           layout)
+  | _ => none
 
 def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
     (storageNames : List Name) (stmt : Stmt) : Option CoreStmt :=

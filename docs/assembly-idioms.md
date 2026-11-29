@@ -133,8 +133,112 @@ The interpreter's new arm does not recurse into `Stmt.eval`, so
   with an unchanged message and unchanged contest exclusion, and a mixed unit
   with one matched and one unmatched block.
 
+## Expanded idioms
+
+Most idioms mean something Solidity itself can say: a word computation, an
+external call with a particular returndata rule, a revert. For those the
+meaning is written once, in Lean, as ordinary surface Solidity statements
+(`AsmIdiom.expand?` in `SolidCore/Solidity/AsmIdiomExpand.lean`).
+`SourceUnit.checkWithEvmVersion` first replaces every expandable
+`Stmt.asmIdiom` by its expansion (`SourceUnit.expandAsmIdioms`), so typing,
+lowering and evaluation only ever see constructs they already have, and the
+checked source carries the expansion. An expanded idiom therefore needs no
+typing rule, lowering case or interpreter arm, and `FuelMonotonicity` and
+`AdoptionLaws` are untouched by it.
+
+The design choice, against one intrinsic per idiom with its own typing,
+lowering and evaluation: the expansion reuses SolidCore's existing,
+Forge-validated semantics of Solidity (checked/unchecked arithmetic, external
+calls and their requests, `abi.decode`, reverts) instead of adding a second
+definition of each. The price is that the meaning is stated in Solidity terms,
+so it can only use what Solidity can express; idioms that need more
+(`storageSlotBind`: re-pointing a storage pointer) stay leaves with their own
+rules.
+
+Rules every expansion follows:
+
+* It is a block, so names it introduces are scoped to the replaced assembly
+  statement. They start with `__solidcore_yul_`.
+* Arithmetic runs `unchecked`. The expansion is wrapped in `unchecked { }`
+  unless the idiom already sits inside an `unchecked` block (the pass tracks
+  this; solc rejects nested `unchecked`).
+* Every builtin is total, with Yul's result for every input: operations that
+  would revert in Solidity (division or modulo by zero, `addmod`/`mulmod` by
+  zero) are guarded, and shifts by 256 or more give 0.
+* A Solidity variable is read through its Yul stack form (`YulWordView`:
+  `uintN` zero-extended, `intN` sign-extended, `bool` as 0/1, `address` in the
+  low 160 bits, `bytesN` left-aligned) and written back only when the target
+  type holds every word the block can assign (`YulTarget`).
+
+A malformed payload does not expand, stays a `Stmt.asmIdiom`, and is rejected
+by the typechecker ("not expanded").
+
+### `pureYul`: memory-free Yul
+
+OpenZeppelin's small arithmetic helpers (`SafeCast.toUint(bool)`,
+`Math.mul512`, the two `Math.mulDiv` steps, `Math.tryMul`) use assembly only
+to compute words. Rather than one idiom per helper, the registry has one
+entry for the **memory-free Yul subset**, translated into a Lean `YulStmt`
+tree and expanded into Solidity. The rejected alternative was a small Yul
+evaluator inside the interpreter. It would be exact by construction, but it
+would add an interpreter arm, a second notion of local variables and fresh
+proof obligations for a fragment that maps one-to-one onto unchecked
+`uint256` Solidity.
+
+`pureYul` (`match_pure_yul`) matches when all of these hold:
+
+* The block carries no flags or only `"memory-safe"` (as for
+  `storageSlotBind`).
+* Statements are single-variable `let` (with or without a value),
+  single-target assignment, `if`, and nested blocks. No expression
+  statements, `for`, `switch`, function definitions, `leave`, `break` or
+  `continue`.
+* Expressions are number literals below 2^256, Yul locals, and calls of
+  `add sub mul div mod addmod mulmod lt gt eq iszero and or xor not shl shr`
+  with their arity. No other builtin: nothing touching memory, storage,
+  transient storage, calls, logs, the environment or gas, and none of the
+  signed or byte builtins (`sdiv smod slt sgt sar signextend byte exp`)
+  until a corpus needs them.
+* Every external reference is a plain read or write (no `.slot`/`.offset`)
+  of a parameter, return or local of the enclosing function with a value type
+  (`uintN`, `intN`, `bool`, `address`, `bytesN`). No state variables or
+  constants, and the number of external references equals the number of
+  references the translation used.
+* An assigned Solidity variable is `uint256`, `int256` or `bytes32`, or a
+  `bool` given an expression that is always 0 or 1 (`lt gt eq iszero`, or
+  `and or xor` of such values, or a literal 0/1, or a `bool` read). Narrower
+  targets, `address` and non-boolean `bool` targets are rejected: Yul would
+  leave a dirty value there, and SolidCore has no dirty values.
+
+| Stage | `pureYul body` |
+| --- | --- |
+| Importer | `AssemblyIdiom{idiom: pureYul, lean: "AsmIdiom.pureYul [...]"}` |
+| Surface AST | `AsmIdiom.pureYul : List YulStmt → AsmIdiom` (`YulExpr`, `YulBuiltin`, `YulWordView`, `YulTarget`) |
+| Expansion | `uint256 __solidcore_yul_i = …;` per `let`, assignments, `if (c != 0) { … }`, blocks, inside `unchecked` |
+
+Near misses (all accepted by solc, all rejected with today's message and still
+flagged `X-ASM` by the contest gate) are in `tests/test_assembly_idioms.py`:
+`mload`, `sstore`, an expression statement, `for`, `switch`, a Yul function,
+`exp`, `sar`, `caller()`, a `uint8`, `address` or non-boolean `bool`
+target, a two-variable `let`, `sload(x.slot)` and a constant reference.
+
+Evidence: `tests/forge-harness/asm-pure-yul-math` with
+`SolidCore.Witness.AsmPureYulMath`. Verbatim OpenZeppelin Contracts v5.7.0
+`Panic`, `SafeCast` and `Math` (the lane imports with entry-point pruning,
+`docs/entry-point-pruning.md`) are reached through `toUint`, `min`, `max`,
+`ternary`, `tryMul`, `mul512` and `saturatingMul`. Made-up blocks cover every
+builtin with zero divisors and large shifts, nested scopes, `if`, narrow,
+signed, address, `bytes4` and `bool` reads, the three target types, a block
+inside `unchecked` and a `let` without a value. Forge pins the exact
+returndata of 60 steps; the witness compares the same bytes and pins the
+`unchecked` wrapping of the expansion.
+
 ## Adding the next idiom: checklist
 
+0. **Expand or leaf?** If Solidity can say what the block means, write the
+   meaning as an expansion (`AsmIdiom.expand?`); steps 3 to 5 are then not
+   needed. A payload that is not a plain name or number is rendered by the
+   matcher as a Lean term in the `lean` field.
 1. **Matcher**: a `match_<idiom>` function plus one `ASSEMBLY_IDIOMS` entry.
    Pin the whole Yul body and the parts of the enclosing function its meaning
    depends on. Add the idiom name to the `('AssemblyIdiom', 'idiom')` value
@@ -156,7 +260,8 @@ The interpreter's new arm does not recurse into `Stmt.eval`, so
 
 * Any block not matched by a registry entry: general Yul, memory, `mload` and
   `mstore`, `returndatacopy`, `sstore` and `sload`, `tstore` and `tload`,
-  control flow, and Yul functions.
+  loops and `switch`, and Yul functions (memory-free `if` and blocks are
+  `pureYul`).
 * `.offset` (a solc error for assignment; reading it is a non-match) and
   slots computed in Yul (`add(LOC, 1)`) or taken from a parameter or local
   (`bytes32 slot = f(); assembly { $.slot := slot }`, the form of OpenZeppelin

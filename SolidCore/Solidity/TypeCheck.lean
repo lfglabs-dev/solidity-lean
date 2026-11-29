@@ -1,4 +1,5 @@
 import SolidCore.Solidity.Interface.ContractMetadata
+import SolidCore.Solidity.AsmIdiomExpand
 
 namespace SolidCore
 namespace Solidity
@@ -11015,6 +11016,8 @@ def checkAsmIdiom (env : CheckEnv) :
         | _ => false
       require isStruct (TypeError.unsupported
         "assembly idiom: slot target is not a struct storage pointer")
+  | _ => Except.error (TypeError.unsupported
+      "assembly idiom: not expanded (malformed idiom payload)")
 
 def _root_.SolidCore.Solidity.Stmt.isBareVarDecl : Solidity.Stmt -> Bool
   | Solidity.Stmt.varDecl _ _ => true
@@ -13698,6 +13701,10 @@ def Stmt.pointerReturnFlowFuel :
   | _ + 1, _, _, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
       { normal? := some (assigned.add target) }
+  -- Every other idiom is expanded before checking; a leftover one assigns
+  -- no storage pointer.
+  | _ + 1, _, _, _, assigned, Solidity.Stmt.asmIdiom _ =>
+      { normal? := some assigned }
   | fuel + 1, env, requirements, placeholder, assigned,
       Solidity.Stmt.modifierPlaceholder =>
       match placeholder with
@@ -14145,6 +14152,8 @@ def Stmt.pointerLocalFlowFuel :
   | _ + 1, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
       { normal? := some (assigned.add target) }
+  | _ + 1, _, assigned, Solidity.Stmt.asmIdiom _ =>
+      { normal? := some assigned }
   | _ + 1, _, assigned, Solidity.Stmt.modifierPlaceholder =>
       { normal? := some assigned }
 
@@ -16089,8 +16098,12 @@ def SourceItems.hasUnresolvedImport :
         SourceItems.hasUnresolvedImport rest
 
 def SourceUnit.checkWithEvmVersion (evmVersion : EvmVersion)
-    (source : Solidity.SourceUnit) :
+    (written : Solidity.SourceUnit) :
     Except TypeError CheckedSourceUnit := do
+  -- Expandable inline-assembly idioms become their Solidity meaning first
+  -- (`AsmIdiomExpand.lean`, `docs/assembly-idioms.md`); everything below,
+  -- and the returned checked source, sees the expansion.
+  let source := Solidity.SourceUnit.expandAsmIdioms written
   require (!SourceItems.hasUnresolvedImport source.items)
     (TypeError.unsupported "source import resolution")
   SourceItems.checkPragmas source.items

@@ -268,6 +268,71 @@ inductive TupleItem where
 
 end
 
+/-- How a memory-free Yul block (`AsmIdiom.pureYul`) sees a Solidity
+    value-typed variable on the Yul stack: `uintN` zero-extended, `intN`
+    sign-extended, `bool` as 0/1, `address` in the low 160 bits, `bytesN`
+    left-aligned. -/
+inductive YulWordView where
+  | uint
+  | int
+  | bool
+  | address
+  | fixedBytes
+  deriving Repr, BEq
+
+/-- How a Yul word is stored back into a Solidity variable by a memory-free
+    Yul block. Only targets that hold every word a block may assign are
+    allowed: `uint256`, `int256`, `bytes32`, and `bool` (the importer admits a
+    `bool` target only for an expression whose value is always 0 or 1). -/
+inductive YulTarget where
+  | uint256
+  | int256
+  | bytes32
+  | bool
+  deriving Repr, BEq
+
+/-- The Yul builtins of the memory-free subset (`docs/assembly-idioms.md`):
+    pure 256-bit word functions with no memory, storage, call or environment
+    effect. -/
+inductive YulBuiltin where
+  | add
+  | sub
+  | mul
+  | div
+  | mod
+  | addmod
+  | mulmod
+  | lt
+  | gt
+  | eq
+  | iszero
+  | and
+  | or
+  | xor
+  | not
+  | shl
+  | shr
+  deriving Repr, BEq
+
+/-- A Yul expression of the memory-free subset: a number literal, a Yul
+    local (numbered by declaration order inside the block), a Solidity
+    variable read through its `YulWordView`, or a builtin call. -/
+inductive YulExpr where
+  | lit : Word -> YulExpr
+  | var : Nat -> YulExpr
+  | ext : Name -> YulWordView -> YulExpr
+  | call : YulBuiltin -> List YulExpr -> YulExpr
+  deriving Repr, BEq
+
+/-- A Yul statement of the memory-free subset. -/
+inductive YulStmt where
+  | letVar : Nat -> Option YulExpr -> YulStmt
+  | assignVar : Nat -> YulExpr -> YulStmt
+  | assignExt : Name -> YulTarget -> YulExpr -> YulStmt
+  | ifThen : YulExpr -> List YulStmt -> YulStmt
+  | block : List YulStmt -> YulStmt
+  deriving Repr, BEq
+
 /-- A recognised inline-assembly IDIOM (`docs/assembly-idioms.md`). General
     inline assembly stays out of scope (`Stmt.inlineAssembly` is rejected by
     the typechecker); the importer replaces an `InlineAssembly` node by one of
@@ -282,6 +347,13 @@ inductive AsmIdiom where
       pointer `r` to the `T` located at slot `C` (ERC-7201 namespaced
       storage). -/
   | storageSlotBind : Name -> Word -> AsmIdiom
+  /-- A memory-free Yul block (only word arithmetic, comparisons and bit
+      operations on Yul locals and value-typed Solidity variables). Meaning:
+      the same computation written as `unchecked` `uint256` Solidity, with
+      each builtin's Yul result for every input (division and modulo by zero
+      give 0, shifts by 256 or more give 0); expanded before typechecking by
+      `AsmIdiom.expand?`. -/
+  | pureYul : List YulStmt -> AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where
