@@ -50,6 +50,9 @@ the location (contract, function or modifier, the statement path inside its
 body, and the innermost statement that does not lower) is found by
 `SolidCore.Solidity.LoweringDiagnostic.locateFailure`, which re-runs lowering on
 copies of the source with bodies stubbed or truncated (only after a failure).
+When the unit still fails with every body stubbed, functions are removed whole
+to name the first one whose signature, modifier invocations or base-constructor
+arguments do not lower.
 The same message reaches the harness logs and the contest's
 `solidity-lean-reject|…` observable. For one `.sol` file:
 

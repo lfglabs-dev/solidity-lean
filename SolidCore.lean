@@ -183,3 +183,4 @@ import SolidCore.Witness.DecimalsTypedHash
 import SolidCore.Witness.AsmTransientSlots
 import SolidCore.Witness.AddressLowLevelCalls
 import SolidCore.Witness.LoweringSelectorScope
+import SolidCore.Witness.LoweringDiagnosticSignature
