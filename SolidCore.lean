@@ -169,3 +169,4 @@ import SolidCore.Witness.LoweringDiagnostic
 import SolidCore.Witness.LiteralBaseExponent
 import SolidCore.Witness.InterfaceScopedTypes
 import SolidCore.Witness.InheritedGetterImplementation
+import SolidCore.Witness.ConstantSelectorPacking

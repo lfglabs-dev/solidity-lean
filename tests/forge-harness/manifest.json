@@ -15243,6 +15243,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "constant-selector-packing",
+   "description": "SELECTORS IN CONSTANT INITIALIZERS: solc treats I.f.selector, this.f.selector and E.selector (event/error) as compile-time constants; the typechecker rejected every member access not taken directly on a type name ('constant variable initializer is not compile-time constant'). Covers a plain bytes4 constant, selectors under uint conversions, shifts and bitwise-or packed into bytes8/bytes16/bytes32 tables (including this.f.selector and an error selector), an event topic, a uint constant, and uses of the constants (lookup, membership, a custom-error revert). Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/constant-selector-packing",
+    "match_contract": "ConstantSelectorPackingForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/constant-selector-packing/src/ConstantSelectorPacking.sol",
+    "contract": "SelectorTableTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ConstantSelectorPacking"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tableMatch",
+      "expr": "SolidCore.Solidity.Witness.ConstantSelectorPacking.tableMatchOn SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "useMatch",
+      "expr": "SolidCore.Solidity.Witness.ConstantSelectorPacking.useMatchOn SolidCore.Solidity.SolcAstImport.ConstantSelectorPacking.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

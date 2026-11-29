@@ -9973,6 +9973,13 @@ def exprIsCompileTimeConstantCallTarget
       member == "wrap" || member == "unwrap"
   | _ => false
 
+/-- `E.selector` on a bare event or error name is a compile-time constant
+    (solc marks the member pure). -/
+def CheckEnv.isEventOrErrorName (env : CheckEnv) (name : Name) : Bool :=
+  !env.isConstantName name && !(env.vars.any (fun entry => entry.fst == name)) &&
+    (env.events.any (fun sig => sig.name == name) ||
+      env.errors.any (fun sig => sig.name == name))
+
 mutual
 
 def exprIsCompileTimeConstant (env : CheckEnv) :
@@ -9982,6 +9989,19 @@ def exprIsCompileTimeConstant (env : CheckEnv) :
   | Solidity.Expr.typeName _ => true
   | Solidity.Expr.member
       (Solidity.Expr.typeName _) _ => true
+  -- `.selector` of a function member is a compile-time constant (solc marks
+  -- it pure) when the receiver is `this` (`this.f.selector`) or is itself
+  -- compile-time constant (`I.f.selector`, `I(address(1)).f.selector`); a
+  -- function-typed variable (`fp.selector`) or a runtime receiver
+  -- (`I(address(this)).f.selector`) is not. `E.selector` of a bare event or
+  -- error name is constant too (qualified `C.E.selector` already is, through
+  -- the type-name arm).
+  | Solidity.Expr.member
+      (Solidity.Expr.member (Solidity.Expr.ident "this") _) "selector" => true
+  | Solidity.Expr.member (Solidity.Expr.member base _) "selector" =>
+      exprIsCompileTimeConstant env base
+  | Solidity.Expr.member (Solidity.Expr.ident name) "selector" =>
+      env.isEventOrErrorName name
   | Solidity.Expr.member _ _ => false
   | Solidity.Expr.index base index =>
       exprIsCompileTimeConstant env base &&
