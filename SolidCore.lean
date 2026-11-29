@@ -174,3 +174,4 @@ import SolidCore.Witness.ExternalCallReceiverCall
 import SolidCore.Witness.ConditionalExternalCall
 import SolidCore.Witness.StructMemberOfCallResult
 import SolidCore.Witness.AsmPureYulMath
+import SolidCore.Witness.Erc7201SlotVariable

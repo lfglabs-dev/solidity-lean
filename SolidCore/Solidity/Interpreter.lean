@@ -8776,6 +8776,12 @@ inductive Stmt where
       `Value.storageSlotRef` a `T storage p = s.inner;` bind produces, so every
       later use resolves fields, packing and mapping/array slots from `C`. -/
   | storageAliasAssignSlot : String -> Word -> StorageLayout -> Stmt
+  /-- `storageAliasAssignSlot` with the slot computed at run time: evaluate
+      the word expression, then re-point the storage-pointer binding to the
+      value of the pointer's declared type at that slot. The meaning of the
+      assembly idiom `assembly { r.slot := v }` with `v` a `bytes32`/`uint256`
+      variable (`docs/assembly-idioms.md`, `storageSlotBindVar`). -/
+  | storageAliasAssignSlotOf : String -> Expr -> StorageLayout -> Stmt
   | exprStmt : Expr -> Stmt
   | assign : LValue -> Expr -> Stmt
   | assignTuple : List (Option LValue) -> Expr -> Stmt
@@ -9182,6 +9188,9 @@ def Stmt.normalizeStorageValueUses : Stmt -> Stmt
         (Expr.normalizeStorageValueUsesList StoragePosition.valueUse indexes)
   | Stmt.storageAliasAssignSlot aliasName slot layout =>
       Stmt.storageAliasAssignSlot aliasName slot layout
+  | Stmt.storageAliasAssignSlotOf aliasName slot layout =>
+      Stmt.storageAliasAssignSlotOf aliasName
+        (Expr.normalizeStorageValueUses StoragePosition.valueUse slot) layout
   | Stmt.exprStmt expr =>
       Stmt.exprStmt
         (Expr.normalizeStorageValueUses StoragePosition.pointerUse expr)
@@ -9999,6 +10008,23 @@ def Stmt.eval (fuel : Nat) (table : FunctionTable) (context : Context)
           with
           | some updated => pure (Result.normal updated)
           | none => pure (Result.reverted runtime RevertData.typeMismatch)
+      | Stmt.storageAliasAssignSlotOf name slotExpr layout => do
+          match ← (Expr.eval
+              context runtime slotExpr).caught with
+          | Except.ok (slotValue, runtime') =>
+              -- a `bytes32` slot is a `Value.fixedBytes 32`, a `uint256` one a
+              -- `Value.word`; both are the full slot word.
+              match slotValue.expectWord with
+              | Except.ok slot =>
+                  match
+                    runtime'.assignStorageRefValue? name
+                      (Value.storageSlotRef slot layout)
+                  with
+                  | some updated => pure (Result.normal updated)
+                  | none =>
+                      pure (Result.reverted runtime' RevertData.typeMismatch)
+              | Except.error err => pure (Result.reverted runtime' err)
+          | Except.error err => pure (Result.reverted runtime err)
       | Stmt.exprStmt expr => do
           match ← (Expr.eval
               context runtime expr).caught with

@@ -3628,6 +3628,39 @@ def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
       some
         (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlot target slot
           layout)
+  | AsmIdiom.storageSlotBindVar target slotVar => do
+      if StorageRefEnv.isStorageRef storageRefEnv target then some () else none
+      if StorageRefEnv.isStorageRef storageRefEnv slotVar then none else some ()
+      let ty ← TypeEnv.lookup? env target
+      let slotTy ← TypeEnv.lookup? env slotVar
+      if slotTy == Ty.bytesN 32 || slotTy == Ty.uint 256 then some () else none
+      let layout ← Ty.toCoreStorageLayout? ty
+      some
+        (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlotOf target
+          (SolidCore.Solidity.Source.Expr.var slotVar) layout)
+  | AsmIdiom.transientStore slot value => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let valueTy ← TypeEnv.lookup? env value
+      if slotTy == Ty.uint 256 && valueTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientStoreWord
+          (SolidCore.Solidity.Source.Expr.var slot)
+          (SolidCore.Solidity.Source.Expr.var value))
+  | AsmIdiom.transientLoad target slot => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let targetTy ← TypeEnv.lookup? env target
+      if slotTy == Ty.uint 256 && targetTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientLoadWord target
+          (SolidCore.Solidity.Source.Expr.var slot))
+  | AsmIdiom.returnDataSize target => do
+      let ty ← TypeEnv.lookup? env target
+      if ty == Ty.uint 256 then some () else none
+      some (SolidCore.Solidity.Source.Stmt.returnDataSizeTo target)
+  | AsmIdiom.returnDataCopy target => do
+      let ty ← TypeEnv.lookup? env target
+      if ty == Ty.bytes then some () else none
+      some (SolidCore.Solidity.Source.Stmt.returnDataTo target)
   | _ => none
 
 def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)

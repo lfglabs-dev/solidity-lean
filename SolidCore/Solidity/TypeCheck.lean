@@ -11016,6 +11016,44 @@ def checkAsmIdiom (env : CheckEnv) :
         | _ => false
       require isStruct (TypeError.unsupported
         "assembly idiom: slot target is not a struct storage pointer")
+  | Solidity.AsmIdiom.storageSlotBindVar target slotVar => do
+      require (env.isLocalStorageRef target &&
+          env.lookupLocalDataLocation? target ==
+            some Solidity.DataLocation.storage)
+        (TypeError.unsupported
+          "assembly idiom: slot target is not a local storage pointer")
+      let isStruct :=
+        match env.lookupVar? target with
+        | some (Solidity.Ty.user path) => (env.types.lookupStruct? path).isSome
+        | some (Solidity.Ty.struct _ _) => true
+        | _ => false
+      require isStruct (TypeError.unsupported
+        "assembly idiom: slot target is not a struct storage pointer")
+      let slotIsWord :=
+        match env.lookupVar? slotVar with
+        | some (Solidity.Ty.bytesN 32) => true
+        | some (Solidity.Ty.uint 256) => true
+        | _ => false
+      require (slotIsWord && !env.isLocalStorageRef slotVar)
+        (TypeError.unsupported
+          "assembly idiom: slot value is not a bytes32/uint256 local")
+  | Solidity.AsmIdiom.transientStore slot value => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? value == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient store operands are not uint256 locals")
+  | Solidity.AsmIdiom.transientLoad target slot => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient load operands are not uint256 locals")
+  | Solidity.AsmIdiom.returnDataSize target => do
+      require (env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported "assembly idiom: returndata size target is not a uint256 local")
+  | Solidity.AsmIdiom.returnDataCopy target => do
+      require (env.lookupVar? target == some Solidity.Ty.bytes &&
+          env.lookupLocalDataLocation? target == some Solidity.DataLocation.memory)
+        (TypeError.unsupported "assembly idiom: returndata target is not a bytes memory local")
   | _ => Except.error (TypeError.unsupported
       "assembly idiom: not expanded (malformed idiom payload)")
 
@@ -13701,6 +13739,9 @@ def Stmt.pointerReturnFlowFuel :
   | _ + 1, _, _, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
       { normal? := some (assigned.add target) }
+  | _ + 1, _, _, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBindVar target _) =>
+      { normal? := some (assigned.add target) }
   -- Every other idiom is expanded before checking; a leftover one assigns
   -- no storage pointer.
   | _ + 1, _, _, _, assigned, Solidity.Stmt.asmIdiom _ =>
@@ -14151,6 +14192,9 @@ def Stmt.pointerLocalFlowFuel :
       { unsafeReturn := true }
   | _ + 1, _, assigned,
       Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBind target _) =>
+      { normal? := some (assigned.add target) }
+  | _ + 1, _, assigned,
+      Solidity.Stmt.asmIdiom (Solidity.AsmIdiom.storageSlotBindVar target _) =>
       { normal? := some (assigned.add target) }
   | _ + 1, _, assigned, Solidity.Stmt.asmIdiom _ =>
       { normal? := some assigned }

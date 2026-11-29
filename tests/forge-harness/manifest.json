@@ -15434,6 +15434,41 @@
      }
     ]
    }
+  },
+  {
+   "name": "erc7201-slot-variable",
+   "description": "ERC-7201 GETTER WITH THE SLOT IN A VARIABLE (storageSlotBindVar, docs/assembly-idioms.md): `assembly { r.slot := v }` as the last statement of a getter returning one struct storage pointer, with v a bytes32/uint256 parameter or local (OpenZeppelin >= 5.3 Initializable `bytes32 slot = _initializableStorageSlot()`, StorageSlot.getXSlot(bytes32 slot)), lowered to the core statement storageAliasAssignSlotOf (evaluate v, re-point r with its type's layout). Verbatim OpenZeppelin Contracts v5.7.0 Initializable (initializer/reinitializer guards, InvalidInitialization) and StorageSlot (address/uint256/bool/bytes32/int256 slots, a checked-overflow compound assignment) plus a made-up getter binding a packed struct with a mapping from a computed uint256 local. Forge pins success and exact returndata per step, including raw slot reads; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/erc7201-slot-variable",
+    "match_contract": "Erc7201SlotVariableForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/erc7201-slot-variable/src/Erc7201SlotVariable.sol",
+    "contract": "SlotRegistry",
+    "namespace": "SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.Erc7201SlotVariable"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.Erc7201SlotVariable.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.Erc7201SlotVariable.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

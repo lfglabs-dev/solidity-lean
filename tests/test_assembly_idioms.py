@@ -69,10 +69,6 @@ ACCEPTED = {
 NEAR_MISSES = {
     'offset-read': getter('assembly { $.slot := LOC let o := $.offset }'),
     'non-constant-expression': getter('assembly { $.slot := add(LOC, 1) }'),
-    'parameter-slot': (
-        'function _get() private view returns (S storage $) { $ = _at(plain); }\n'
-        '    function _at(uint256 p) private pure returns (S storage $) '
-        '{ assembly { $.slot := p } }'),
     'extra-statement': getter('assembly { $.slot := LOC let y := 1 }'),
     'sstore-in-block': getter('assembly { $.slot := LOC sstore(0, 1) }',
                               'private returns (S storage $)'),
@@ -266,3 +262,63 @@ def test_pure_yul_near_misses_keep_todays_rejection(tmp_path, name):
     from contest import exclusion_register as reg
     src = gate.SourceAst(source=str(path), ast=ast)
     assert gate.detect_inline_assembly(reg.entry_by_id('X-ASM'), src)
+
+
+# --- ERC-7201 getter with the slot in a variable (`storageSlotBindVar`) --------
+
+# `parameter-slot` was a near miss of `storageSlotBind`; it is the accepted
+# parameter form of `storageSlotBindVar` (OpenZeppelin `StorageSlot`).
+SLOT_VAR_ACCEPTED = {
+    'parameter-slot': (
+        'function _get() private view returns (S storage $) { $ = _at(plain); }\n'
+        '    function _at(uint256 p) private pure returns (S storage $) '
+        '{ assembly { $.slot := p } }'),
+    'local-slot': (
+        'function _loc() internal pure virtual returns (bytes32) { return LOC; }\n'
+        '    function _get() private pure returns (S storage $) '
+        '{ bytes32 slot = _loc(); assembly { $.slot := slot } }'),
+    'memory-safe-parameter': (
+        'function _get() private view returns (S storage $) { $ = _at(LOC); }\n'
+        '    function _at(bytes32 slot) private pure returns (S storage r) '
+        '{ assembly ("memory-safe") { r.slot := slot } }'),
+}
+
+SLOT_VAR_NEAR_MISSES = {
+    'narrow-local': (
+        'function _get() private pure returns (S storage $) '
+        '{ uint128 slot = 5; assembly { $.slot := slot } }'),
+    'bytes4-local': (
+        'function _get() private pure returns (S storage $) '
+        '{ bytes4 slot = SHORT; assembly { $.slot := slot } }'),
+    'computed-from-local': (
+        'function _get() private pure returns (S storage $) '
+        '{ bytes32 slot = LOC; assembly { $.slot := add(slot, 1) } }'),
+    'block-not-last': (
+        'function _get() private view returns (S storage $) '
+        '{ bytes32 slot = LOC; assembly { $.slot := slot } $.a; }'),
+    'local-target': (
+        'function _get() private pure returns (S storage $) '
+        '{ bytes32 slot = LOC; S storage p; assembly { p.slot := slot } $ = p; }'),
+    'extra-yul': (
+        'function _get() private pure returns (S storage $) '
+        '{ bytes32 slot = LOC; assembly { $.slot := slot let y := 1 } }'),
+}
+
+
+@pytest.mark.parametrize('name', sorted(SLOT_VAR_ACCEPTED))
+def test_slot_var_accepts(tmp_path, name):
+    path = write(tmp_path, name, SLOT_VAR_ACCEPTED[name])
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    lean = IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert lean.count('Stmt.asmIdiom (AsmIdiom.storageSlotBindVar') == 1
+    assert IMPORTER.frontend_coverage(ast)['excluded'] == {}
+
+
+@pytest.mark.parametrize('name', sorted(SLOT_VAR_NEAR_MISSES))
+def test_slot_var_near_misses_keep_todays_rejection(tmp_path, name):
+    path = write(tmp_path, name, SLOT_VAR_NEAR_MISSES[name])
+    expected = raw_exclusion_message(path)
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    with pytest.raises(IMPORTER.ImportError) as exc:
+        IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert str(exc.value) == expected

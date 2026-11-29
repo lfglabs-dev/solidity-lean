@@ -4639,6 +4639,10 @@ def Stmt.renameIdentsFuel : Nat -> NameAliasEnv -> Stmt -> Stmt
   | _ + 1, env, Stmt.asmIdiom (AsmIdiom.storageSlotBind target slot) =>
       Stmt.asmIdiom
         (AsmIdiom.storageSlotBind (NameAliasEnv.resolve env target) slot)
+  | _ + 1, env, Stmt.asmIdiom (AsmIdiom.storageSlotBindVar target slotVar) =>
+      Stmt.asmIdiom
+        (AsmIdiom.storageSlotBindVar (NameAliasEnv.resolve env target)
+          (NameAliasEnv.resolve env slotVar))
   | _ + 1, _, Stmt.asmIdiom idiom => Stmt.asmIdiom idiom
   | _ + 1, _, Stmt.modifierPlaceholder => Stmt.modifierPlaceholder
 termination_by fuel _ _ => fuel

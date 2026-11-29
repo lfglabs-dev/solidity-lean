@@ -50,7 +50,7 @@ ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescripti
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
-    ('AssemblyIdiom', 'idiom'): {'pureYul', 'storageSlotBind'},
+    ('AssemblyIdiom', 'idiom'): {'pureYul', 'storageSlotBind', 'storageSlotBindVar'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -817,11 +817,91 @@ def match_pure_yul(node: dict[str, Any], function: dict[str, Any] | None,
     return {"idiom": "pureYul", "lean": f"AsmIdiom.pureYul {lean_list(body)}"}
 
 
+def match_storage_slot_bind_var(node: dict[str, Any], function: dict[str, Any] | None,
+                                declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """ERC-7201 getter with the slot in a variable (OpenZeppelin >= 5.3
+    `Initializable`, `StorageSlot.getXSlot(bytes32 slot)`):
+
+        function _getS() private pure returns (S storage $) {
+            bytes32 slot = _slot();
+            assembly { $.slot := slot }
+        }
+        function getAddressSlot(bytes32 slot) internal pure returns (AddressSlot storage r) {
+            assembly { r.slot := slot }
+        }
+
+    As `storageSlotBind`, except that the value is a `YulIdentifier` naming a
+    `bytes32`/`uint256` parameter or local of the function (no suffix), the
+    function may have parameters, and statements may precede the block,
+    which must be the LAST statement of the body. Meaning: the returned
+    pointer refers to the struct at the slot the variable holds when the
+    block runs."""
+    if function is None or function.get("nodeType") != "FunctionDefinition":
+        return None
+    if function.get("kind") not in ("function", "freeFunction"):
+        return None
+    if function.get("stateMutability") not in ("pure", "view"):
+        return None
+    if function.get("modifiers"):
+        return None
+    returns = (function.get("returnParameters") or {}).get("parameters")
+    statements = (function.get("body") or {}).get("statements")
+    if not isinstance(returns, list) or len(returns) != 1:
+        return None
+    if not isinstance(statements, list) or not statements or statements[-1] is not node:
+        return None
+    ret = returns[0]
+    ret_type = (ret.get("typeDescriptions") or {}).get("typeIdentifier", "")
+    if ret.get("storageLocation") != "storage" or not (
+            ret_type.startswith("t_struct$") and ret_type.endswith("_storage_ptr")):
+        return None
+    if not isinstance(ret.get("name"), str) or not ret.get("name"):
+        return None
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    body = block.get("statements")
+    if block.get("nodeType") != "YulBlock" or not isinstance(body, list) or len(body) != 1:
+        return None
+    assignment = body[0]
+    if not isinstance(assignment, dict) or assignment.get("nodeType") != "YulAssignment":
+        return None
+    targets = assignment.get("variableNames")
+    value = assignment.get("value")
+    if not isinstance(targets, list) or len(targets) != 1 or not isinstance(value, dict):
+        return None
+    target_ref = _asm_reference_at(node, targets[0])
+    if target_ref is None or target_ref.get("declaration") != ret.get("id"):
+        return None
+    if target_ref.get("isSlot") is not True or target_ref.get("isOffset") is not False \
+            or target_ref.get("suffix") != "slot":
+        return None
+    if value.get("nodeType") != "YulIdentifier":
+        return None
+    value_ref = _asm_reference_at(node, value)
+    if value_ref is None or value_ref.get("isSlot") or value_ref.get("isOffset") \
+            or value_ref.get("suffix") is not None:
+        return None
+    declaration = declarations.get(value_ref.get("declaration"))
+    if not _function_local(declaration, function):
+        return None
+    if declaration is ret:
+        return None
+    if (declaration.get("typeDescriptions") or {}).get("typeIdentifier") not in ("t_bytes32", "t_uint256"):
+        return None
+    if len(node.get("externalReferences", [])) != 2:
+        return None
+    return {"idiom": "storageSlotBindVar",
+            "lean": f"AsmIdiom.storageSlotBindVar {lean_string(ret['name'])} "
+                    f"{lean_string(declaration['name'])}"}
+
+
 # The closed idiom registry: name -> structural matcher. A matcher returns the
 # `AssemblyIdiom` payload (its `idiom` field equal to the registry key) or None.
 ASSEMBLY_IDIOMS: dict[str, Any] = {
     "storageSlotBind": match_storage_slot_bind,
     "pureYul": match_pure_yul,
+    "storageSlotBindVar": match_storage_slot_bind_var,
 }
 
 

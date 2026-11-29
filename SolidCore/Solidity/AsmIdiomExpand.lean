@@ -146,6 +146,7 @@ def AsmIdiomExpand.wrapUnchecked (inUnchecked : Bool) (body : List Stmt) : Stmt 
     a malformed payload (also kept, and then rejected by the typechecker). -/
 def AsmIdiom.expand? (inUnchecked : Bool) : AsmIdiom -> Option Stmt
   | AsmIdiom.storageSlotBind _ _ => none
+  | AsmIdiom.storageSlotBindVar _ _ => none
   | AsmIdiom.pureYul body => do
       let body ← body.mapM (YulStmt.toSolidityFuel asmIdiomExpandFuel)
       some (AsmIdiomExpand.wrapUnchecked inUnchecked body)

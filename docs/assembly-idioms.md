@@ -233,6 +233,34 @@ inside `unchecked` and a `let` without a value. Forge pins the exact
 returndata of 60 steps; the witness compares the same bytes and pins the
 `unchecked` wrapping of the expansion.
 
+### `storageSlotBindVar`: the slot in a variable
+
+OpenZeppelin Contracts from v5.3 read the `Initializable` namespace slot from
+an overridable function (`bytes32 slot = _initializableStorageSlot();
+assembly { $.slot := slot }`), and `StorageSlot.getXSlot(bytes32 slot)` binds
+its typed slot struct from the parameter (`assembly { r.slot := slot }`).
+`match_storage_slot_bind_var` accepts the same getter shape as
+`storageSlotBind` except that the value is a `YulIdentifier` naming a
+`bytes32` or `uint256` parameter or local of the function, the function may
+have parameters, and other statements may precede the block, which must be
+the **last** statement of the body. It is a leaf:
+
+| Stage | `storageSlotBindVar r v` |
+| --- | --- |
+| Typing | as `storageSlotBind`, plus `v` a `bytes32`/`uint256` local that is not a storage pointer; also marks `r` assigned |
+| Lowering | `Source.Stmt.storageAliasAssignSlotOf r (var v) (layout of r's type)` |
+| Evaluation | evaluate `v` to a word, then re-point `r` exactly like `storageAliasAssignSlot` |
+
+The interpreter arm evaluates one expression and does not recurse into
+`Stmt.eval`; `FuelMonotonicity` and `AdoptionLaws` close
+unchanged. Evidence: `erc7201-slot-variable` /
+`SolidCore.Witness.Erc7201SlotVariable` with verbatim v5.7.0 `Initializable`
+and `StorageSlot` and a made-up getter binding a packed struct with a mapping
+from a computed `uint256` local; near misses (a `uint128` or `bytes4` local,
+`add(slot, 1)`, a statement after the block, a local target, an extra Yul
+statement) in `tests/test_assembly_idioms.py`. The former `storageSlotBind`
+near miss "parameter slot" is now an accepted form of this entry.
+
 ## Adding the next idiom: checklist
 
 0. **Expand or leaf?** If Solidity can say what the block means, write the
@@ -263,13 +291,10 @@ returndata of 60 steps; the witness compares the same bytes and pins the
   loops and `switch`, and Yul functions (memory-free `if` and blocks are
   `pureYul`).
 * `.offset` (a solc error for assignment; reading it is a non-match) and
-  slots computed in Yul (`add(LOC, 1)`) or taken from a parameter or local
-  (`bytes32 slot = f(); assembly { $.slot := slot }`, the form of OpenZeppelin
-  Initializable from v5.3 onward).
+  slots computed in Yul (`add(LOC, 1)`). A slot taken from a `bytes32` or
+  `uint256` parameter or local is `storageSlotBindVar`.
 * Getters that do anything besides the single assignment, and getters for
   non-struct storage types (a mapping or array pointer). The meaning would be
   the same, but no corpus pins it yet.
-* `StorageSlot`-style typed slot casts (`function getAddressSlot(bytes32 slot)
-  returns (AddressSlot storage r) { assembly { r.slot := slot } }`). The slot
-  is a parameter, so this needs a slot-valued intrinsic *expression*, not this
-  statement.
+* `StorageSlot`'s `string storage`/`bytes storage` overloads
+  (`r.slot := store.slot`), which alias another storage variable's slot.

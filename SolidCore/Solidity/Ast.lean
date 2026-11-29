@@ -354,6 +354,12 @@ inductive AsmIdiom where
       give 0, shifts by 256 or more give 0); expanded before typechecking by
       `AsmIdiom.expand?`. -/
   | pureYul : List YulStmt -> AsmIdiom
+  /-- `assembly { r.slot := v }` where `r` is a `T storage` local (in the
+      registry entry: the sole return of a getter, the block its last
+      statement) and `v` a `bytes32`/`uint256` local or parameter
+      (OpenZeppelin >= 5.3 `Initializable`, `StorageSlot.getXSlot`). Meaning:
+      re-point `r` to the `T` at the slot `v` holds when the block runs. -/
+  | storageSlotBindVar : Name -> Name -> AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where
