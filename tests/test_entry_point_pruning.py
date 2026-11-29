@@ -179,3 +179,49 @@ def test_kept_declarations_render_as_without_pruning(tmp_path):
     kept = functions(pruned)
     everything = functions(full)
     assert kept and all(everything[key] == text for key, text in kept.items())
+
+
+INTERFACE_UNIT = '''// SPDX-License-Identifier: MIT
+pragma solidity 0.8.35;
+
+interface IGate {
+    function open(uint256 id) external returns (uint256);
+    function batch(bytes[] calldata calls) external;
+}
+
+library Raw {
+    function run(address target) internal returns (bool ok) {
+        assembly { ok := call(gas(), target, 0, 0, 0, 0, 0) }
+    }
+}
+
+contract Gate is IGate {
+    function open(uint256 id) external pure returns (uint256) { return id + 1; }
+    function batch(bytes[] calldata calls) external {
+        for (uint256 i = 0; i < calls.length; ++i) Raw.run(address(uint160(i)));
+    }
+    function batchSelector() external pure returns (bytes4) { return 0x12345678; }
+}
+'''
+
+
+def test_drop_removes_the_interface_declarations_it_implements(tmp_path):
+    """Dropping `batch` also drops `IGate.batch` (which only it implements),
+    so the contract does not become abstract; `IGate.open` stays."""
+    path = tmp_path / 'Gate.sol'
+    path.write_text(INTERFACE_UNIT)
+    _name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    IMPORTER.prune_unreachable(ast, 'Gate', ['batch'])
+    names = {node['name']: sorted(m.get('name') for m in node['nodes']
+                                  if m.get('nodeType') == 'FunctionDefinition')
+             for node in ast['nodes'] if node.get('nodeType') == 'ContractDefinition'}
+    assert names == {'IGate': ['open'], 'Gate': ['batchSelector', 'open']}
+
+
+def test_drop_keeps_an_interface_declaration_still_referenced(tmp_path):
+    path = tmp_path / 'Gate.sol'
+    path.write_text(INTERFACE_UNIT.replace('return 0x12345678;', 'return IGate.batch.selector;'))
+    _name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    IMPORTER.prune_unreachable(ast, 'Gate', ['batch'])
+    iface = [node for node in ast['nodes'] if node.get('name') == 'IGate'][0]
+    assert sorted(m['name'] for m in iface['nodes']) == ['batch', 'open']

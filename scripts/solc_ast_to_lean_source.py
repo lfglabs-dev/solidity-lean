@@ -1527,7 +1527,21 @@ def prune_unreachable(ast: dict[str, Any], contract_name: str,
 
     def is_dropped(node: dict[str, Any]) -> bool:
         return (node.get("nodeType") == "FunctionDefinition" and owner.get(node.get("id")) in lin_set
-                and node.get("name") in drop and node.get("visibility") in ("public", "external"))
+                and node.get("name") in drop and node.get("visibility") in ("public", "external")
+                and node.get("implemented") is not False)
+
+    # The declarations a dropped function implements (its `baseFunctions`
+    # closure) that have no body: removed with it unless something kept
+    # mentions them, so the contract does not become abstract.
+    dropped_bases: set[int] = set()
+    pending = [n.get("id") for n in by_id.values() if is_dropped(n)]
+    while pending:
+        current_id = pending.pop()
+        for base in by_id.get(current_id, {}).get("baseFunctions") or []:
+            if isinstance(base, int) and base not in dropped_bases:
+                dropped_bases.add(base)
+                pending.append(base)
+    dropped_bases = {i for i in dropped_bases if by_id.get(i, {}).get("implemented") is False}
 
     # overrides inside L: base id -> overriding ids (transitive via repeated passes)
     overriders: dict[int, set[int]] = {}
@@ -1599,6 +1613,8 @@ def prune_unreachable(ast: dict[str, Any], contract_name: str,
         for item in node.get("nodes", []):
             node_type = item.get("nodeType")
             if node_type == "FunctionDefinition":
+                if item.get("id") in dropped_bases:
+                    continue
                 if (item.get("visibility") in ("public", "external")
                         or item.get("kind") in ("constructor", "receive", "fallback")):
                     keep_decl(item["id"])
@@ -1618,6 +1634,8 @@ def prune_unreachable(ast: dict[str, Any], contract_name: str,
     def keep_member(item: dict[str, Any], cid: int) -> bool:
         if item.get("nodeType") not in _CALLABLE_NODE_TYPES:
             return True
+        if item.get("id") in dropped_bases and item.get("id") not in kept_decls:
+            return False
         if cid in whole_contracts or by_id[cid].get("contractKind") == "interface":
             return True
         return item.get("id") in kept_decls

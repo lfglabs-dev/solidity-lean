@@ -48,7 +48,16 @@ Removed:
 * file-level functions that are not kept;
 * whole contracts, libraries and interfaces that nothing kept references.
 
-Kept whole: interfaces (no bodies), and any referenced contract outside `L`
+With `--drop-function`, the declarations a dropped function implements (its
+`baseFunctions` closure) that have no body, such as an interface function
+only it implements, are removed too, unless a kept node references them (for
+example through `I.f.selector`). Otherwise the contract would no longer
+implement its interfaces and would be rejected as abstract. Such an interface
+then lacks the dropped function, so its `type(I).interfaceId` in the model
+differs from solc's; a model that reads that value should not drop the
+function.
+
+Kept whole: interfaces (no bodies, apart from the case above), and any referenced contract outside `L`
 that is not a library (with its bases). Such a contract's code may run (`new
 C`) or define the ABI seen by an external call, so the importer does not
 guess what part of it matters.
@@ -88,6 +97,8 @@ unrelated contract:
   (and the library, now unreferenced), and the base helper only it called,
   while the modifier, the virtual function and its override, the interface
   and the used library function stay;
+* dropping a function also drops the interface declaration only it
+  implements, but keeps it when a kept function still uses its selector;
 * unknown or non-public `--drop-function` names and `--drop-function` without
   `--prune-unreachable` are errors;
 * every kept function renders exactly as it does without pruning.
