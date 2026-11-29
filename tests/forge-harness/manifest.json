@@ -15849,6 +15849,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "external-call-widened-args",
+   "description": "EXTERNAL CALL ARGUMENT NARROWER THAN ITS PARAMETER: g.preview(x) with x a uint104 for preview(uint256) matched no declared signature (only exact parameter types were accepted), so the positional form was encoded with the argument types (selector of preview(uint104), sent by CALL instead of STATICCALL to a view callee) and the named and nested forms did not lower. A narrower unsigned/signed/bytesN/address argument is now encoded as the explicit conversion to the parameter type, solc's implicit conversion. Covers positional, named, using-for and internal-call-wrapped uint104 arguments (passing and reverting), int8 arguments for int256/int16, bytes4 for bytes32, and address payable for address. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under fail-closed scripted responders keyed by call kind, callee and calldata.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-widened-args",
+    "match_contract": "ExternalCallWidenedArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-widened-args/src/ExternalCallWidenedArgs.sol",
+    "contract": "WidenTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallWidenedArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "widenMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallWidenedArgs.widenMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
