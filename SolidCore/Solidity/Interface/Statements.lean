@@ -3939,8 +3939,21 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                     (CoreBindingDecls.assignToTargets targets bindings))) with
           | some coreStmt => some coreStmt
           | none =>
-              Stmt.toCore? storageNames
-                (Stmt.expr (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
+              -- An internal call in the receiver or an argument
+              -- (`(a, b) = L.get(id).f(x);`): hoist it into a temp first, in
+              -- solc's order (receiver, then arguments left to right), then
+              -- lower the residual assignment through this arm.
+              match Stmt.argPositionHoist? internalFuel storageRefEnv env
+                  externalCallKindEnv storageNames modifiers functions
+                  freeFunctions returnTys rhs
+                  (fun e =>
+                    Stmt.expr
+                      (Expr.assign (Expr.tuple lhsItems) AssignOp.assign e)) with
+              | some coreStmt => some coreStmt
+              | none =>
+                  Stmt.toCore? storageNames
+                    (Stmt.expr
+                      (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
       | Stmt.expr
           (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
             (Expr.call (Expr.ident name) args)) =>

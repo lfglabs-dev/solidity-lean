@@ -200,3 +200,4 @@ import SolidCore.Witness.ReturnConditionalTupleCall
 import SolidCore.Witness.TupleAssignNestedCallArg
 import SolidCore.Witness.LocalBaseInterfaceConversion
 import SolidCore.Witness.UsingOverloadCallReceiver
+import SolidCore.Witness.TupleAssignExternalCallReceiver

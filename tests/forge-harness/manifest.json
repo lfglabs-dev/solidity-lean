@@ -16265,6 +16265,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "tuple-assign-external-call-receiver",
+   "description": "TUPLE ASSIGNMENT FROM AN EXTERNAL CALL ON A CALL RESULT: (r.a, r.b) = Registry.target({id: id}).pair({x: x, o: o}) to existing targets did not lower: the external-call tuple-assignment arm types the call from its receiver, and a receiver that is itself an internal call is not typed there (the declaration form did lower). When that arm declines, internal calls in the receiver and arguments are hoisted into temps in solc's order (receiver, then arguments left to right; Stmt.argPositionHoist?) and the residual assignment is lowered by the same arm. Covers memory struct field targets with named arguments through a library getter, a bubbled custom-error revert, and an internal-call receiver plus an internal-call argument whose order is observable through a state trace. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-assign-external-call-receiver",
+    "match_contract": "TupleAssignExternalCallReceiverForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-assign-external-call-receiver/src/TupleAssignExternalCallReceiver.sol",
+    "contract": "ReceiverCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleAssignExternalCallReceiver"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "receiverCallMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleAssignExternalCallReceiver.receiverCallMatchOn SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

@@ -8023,6 +8023,20 @@ def Expr.findArgPosInnerCall? (functions : List FunctionDecl)
     | Expr.call callee args =>
         let args := Expr.reorderNamedInternalCallArgs functions [] env callee args
         let normal :=
+          match callee with
+          | Expr.member _ _ =>
+              -- A member call `r(..).f(args)` (an external call on a call
+              -- result): solc evaluates the callee expression, so its
+              -- receiver, before the arguments.
+              match
+                  Expr.findArgPosInnerCall? functions env tmp false fuel callee
+              with
+              | some (c, t, callee') => some (c, t, Expr.call callee' args)
+              | none =>
+                  match Expr.findArgPosInnerCallArgs? functions env tmp fuel args with
+                  | some (c, t, args') => some (c, t, Expr.call callee args')
+                  | none => rootCandidate
+          | _ =>
           match Expr.findArgPosInnerCallArgs? functions env tmp fuel args with
           | some (c, t, args') => some (c, t, Expr.call callee args')
           | none =>
