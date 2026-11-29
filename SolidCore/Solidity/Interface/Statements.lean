@@ -9726,6 +9726,49 @@ def Expr.isStorageCallRootedPath
   | Expr.index base _ => Expr.isStorageCallRootOrPath functions freeFunctions env base
   | _ => false
 
+/-- The external call of a `try` after hoisting: either the rebuilt call
+    itself (it has no return value, so the hoister left it in place) or the
+    initializer of the temp the hoister bound it to, which is then dropped
+    from the prelude. Only high-level external calls (`recv.f(...)`,
+    `recv.f{...}(...)`) qualify. -/
+def Stmts.anfSplitTryCall? (pre : List Stmt) (residual : Expr) :
+    Option (List Stmt × Expr) :=
+  let isExternalCall := fun (e : Expr) =>
+    match e with
+    | Expr.call (Expr.member _ _) _ => true
+    | Expr.callWithOptions (Expr.member _ _) _ _ => true
+    | _ => false
+  if isExternalCall residual then
+    some (pre, residual)
+  else
+    match residual, pre.getLast? with
+    | Expr.ident t, some (Stmt.varDecl [binding] (some call)) =>
+        if binding.name == some t && isExternalCall call then
+          some (pre.dropLast, call)
+        else none
+    | _, _ => none
+
+/-- `try recv.f(args)`: solc evaluates the receiver, the call options and the
+    arguments before the call, and a revert while evaluating them is not
+    caught by the `try` (only the call itself is). So internal calls inside
+    them are hoisted, in solc's order, into statements placed before the
+    `try`, which then performs the call on the hoisted values. When nothing is
+    hoisted the statement is rebuilt unchanged. -/
+def Stmt.anfHoistTryCall (structEnv : StructEnv)
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (call : Expr) (rebuild : Expr -> Stmt) : Stmt :=
+  let (_, pre, residual) :=
+    Expr.anfHoist functions freeFunctions env externalCallKindEnv storageNames
+      anfHoistFuel 0 call
+  match Stmts.anfSplitTryCall? pre residual with
+  | some (pre', call') =>
+      if pre'.isEmpty then rebuild call
+      else
+        Stmt.annotateAbi env
+          (Stmt.resolveStructs structEnv env (Stmt.block (pre' ++ [rebuild call'])))
+  | none => rebuild call
+
 /-- Body-level ANF preprocessing. Recurses into every child statement, then
     normalizes every top-level expression which contains a hoistable call into
     a `block` of flat statements. Surface lowering success is not a sufficient
@@ -9900,17 +9943,21 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
               Stmt.annotateAbi env (Stmt.resolveStructs structEnv env loop)
         | Stmt.unchecked b => Stmt.unchecked (recur b)
         | Stmt.tryCatch e clauses =>
-            Stmt.tryCatch e
-              (clauses.map (fun cl =>
-                match cl with
-                | CatchClause.clause n ps body =>
-                    CatchClause.clause n ps (recur body)))
+            Stmt.anfHoistTryCall structEnv functions freeFunctions env
+              externalCallKindEnv storageNames e
+              (fun e' => Stmt.tryCatch e'
+                (clauses.map (fun cl =>
+                  match cl with
+                  | CatchClause.clause n ps body =>
+                      CatchClause.clause n ps (recur body))))
         | Stmt.tryCatchReturns e ps s clauses =>
-            Stmt.tryCatchReturns e ps (recur s)
-              (clauses.map (fun cl =>
-                match cl with
-                | CatchClause.clause n ps' body =>
-                    CatchClause.clause n ps' (recur body)))
+            Stmt.anfHoistTryCall structEnv functions freeFunctions env
+              externalCallKindEnv storageNames e
+              (fun e' => Stmt.tryCatchReturns e' ps (recur s)
+                (clauses.map (fun cl =>
+                  match cl with
+                  | CatchClause.clause n ps' body =>
+                      CatchClause.clause n ps' (recur body))))
         | other => other
       -- A generated ANF block is returned unconditionally. Requiring it to pass
       -- a function-entry lowerability probe would reject valid hoists whose

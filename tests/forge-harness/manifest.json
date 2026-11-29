@@ -15713,6 +15713,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "try-call-internal-args",
+   "description": "TRY OVER AN EXTERNAL CALL WITH INTERNAL CALLS IN ITS RECEIVER OR ARGUMENTS: try IFeed(_feed()).push({who: _who(), amount: _amt(v)}) {} catch {} failed to lower (the ANF preprocessing never hoisted a try's call). The receiver, options and arguments are now hoisted before the try, in solc's order; a revert while evaluating them is not caught. Named arguments of a high-level external call are evaluated in the callee's parameter order (inside and outside try), not in written order. Covers named/swapped/positional arguments, a returns clause with Error(string) and bare catch clauses, a caught callee revert, an uncaught argument revert, plain and local-receiver statements with swapped named arguments, and address(this) as an argument. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/try-call-internal-args",
+    "match_contract": "TryCallInternalArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/try-call-internal-args/src/TryCallInternalArgs.sol",
+    "contract": "TryHoistTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TryCallInternalArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TryCallInternalArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TryCallInternalArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tryMatch",
+      "expr": "SolidCore.Solidity.Witness.TryCallInternalArgs.tryMatchOn SolidCore.Solidity.SolcAstImport.TryCallInternalArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

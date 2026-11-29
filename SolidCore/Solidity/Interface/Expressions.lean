@@ -8300,6 +8300,43 @@ def Expr.anfExternalReceiver?
       else
         none
 
+/-- solc evaluates the arguments of a call with named arguments in the
+    callee's PARAMETER order, not in the order they are written (legacy and
+    via-IR codegen both sort them first). For a high-level external call
+    `recv.member({...})` on a receiver of known contract type, rewrite an
+    all-named argument list to positional arguments in parameter order, as the
+    ABI encoding already does (`ExternalCallKindEntry.toAbiCallSource?`), so
+    the hoister runs argument calls in solc's order. Any other argument list is
+    returned unchanged. -/
+def Expr.reorderNamedExternalCallArgs
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (callee : Expr) (args : List Arg) : List Arg :=
+  if Args.allPositional args then
+    args
+  else
+    match callee with
+    | Expr.member recv member =>
+        let contractName? :=
+          match recv with
+          | Expr.ident name => (TypeEnv.lookup? env name).bind Ty.contractName?
+          | _ =>
+              Expr.anfExternalReceiverContract? functions freeFunctions env
+                externalCallKindEnv storageNames recv
+        match contractName? with
+        | none => args
+        | some contractName =>
+            let ordered? :=
+              externalCallKindEnv.findSome? (fun entry =>
+                if !entry.isConstructor && entry.contractName == contractName &&
+                    entry.functionName == member then
+                  ExternalCallKindEntry.namedArgExprs? entry args
+                else none)
+            match ordered? with
+            | some exprs => exprs.map Arg.positional
+            | none => args
+    | _ => args
+
 /-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
     so a residual that is a hoist temp can be typed. -/
 def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
@@ -8479,6 +8516,8 @@ def Expr.anfHoist
       | Expr.call callee args =>
           let args := Expr.reorderNamedInternalCallArgs functions freeFunctions
             env callee args
+          let args := Expr.reorderNamedExternalCallArgs functions freeFunctions
+            env externalCallKindEnv storageNames callee args
           -- External call receiver (`I(_a()).g(x)`, `_typed().g(x)`): hoist
           -- calls inside the receiver first; see `Expr.anfExternalReceiver?`.
           let (cRecv, recvPre, recvInfo?) :=
@@ -8571,6 +8610,8 @@ def Expr.anfHoist
           -- solc evaluates the receiver, then the option values, then the
           -- arguments. Hoist calls in that order, capturing earlier values
           -- whenever a later part has a prelude of its own.
+          let args := Expr.reorderNamedExternalCallArgs functions freeFunctions
+            env externalCallKindEnv storageNames callee args
           let recvInfo? :=
             match callee with
             | Expr.member recv member =>
