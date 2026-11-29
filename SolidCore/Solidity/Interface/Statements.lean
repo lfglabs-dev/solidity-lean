@@ -11017,6 +11017,62 @@ def ContractDecls.findStructDeclByName? (contracts : List ContractDecl)
           if structDecl.name == name then some structDecl else none
       | _ => none))
 
+/-- The struct declaration a struct type names, looked up in `scope?` first
+    (an unqualified struct in the signature of a function declared in
+    `scope?`), then by its qualifier, then anywhere in the contract set. -/
+def ContractDecls.findStructDeclForPath? (contracts : List ContractDecl)
+    (scope? : Option Name) (path : Path) : Option StructDecl := do
+  let structName ← pathLast? path
+  let inContract := fun (contractName : Name) => do
+    let decl ← ContractDecl.findByName? contracts contractName
+    decl.items.findSome? (fun item =>
+      match item with
+      | ContractItem.structDecl structDecl =>
+          if structDecl.name == structName then some structDecl else none
+      | _ => none)
+  let qualifier? :=
+    match path.segments with
+    | [contractName, _] => some contractName
+    | _ => none
+  match qualifier?.bind inContract with
+  | some found => some found
+  | none =>
+      match scope?.bind inContract with
+      | some found => some found
+      | none => ContractDecls.findStructDeclByName? contracts structName
+
+/-- `ContractDecls.findStructDeclForPath?`, also returning the contract or
+    library that declares the struct found (the scope its own field types are
+    relative to). -/
+def ContractDecls.findStructDeclWithScope? (contracts : List ContractDecl)
+    (scope? : Option Name) (path : Path) : Option (StructDecl × Name) := do
+  let structName ← pathLast? path
+  let inContract := fun (contractName : Name) => do
+    let decl ← ContractDecl.findByName? contracts contractName
+    let found ← decl.items.findSome? (fun item =>
+      match item with
+      | ContractItem.structDecl structDecl =>
+          if structDecl.name == structName then some structDecl else none
+      | _ => none)
+    some (found, contractName)
+  let qualifier? :=
+    match path.segments with
+    | [contractName, _] => some contractName
+    | _ => none
+  match qualifier?.bind inContract with
+  | some found => some found
+  | none =>
+      match scope?.bind inContract with
+      | some found => some found
+      | none =>
+          contracts.findSome? (fun decl =>
+            decl.items.findSome? (fun item =>
+              match item with
+              | ContractItem.structDecl structDecl =>
+                  if structDecl.name == structName then some (structDecl, decl.name)
+                  else none
+              | _ => none))
+
 /-- The struct declaration of a callee's single STRUCT return. Used to recover
     field ordering so `.field` on a call result lowers to `[fieldIndex]` for
     both memory values and storage references.
@@ -11037,8 +11093,10 @@ def Expr.callSingleStorageStructReturnDecl?
       match fn.returns with
       | [ret] => do
           let path ← Ty.structPath? ret.ty
-          let structName ← pathLast? path
-          ContractDecls.findStructDeclByName? contracts structName
+          -- The return type is written in the library's scope.
+          let (decl, _) ←
+            ContractDecls.findStructDeclWithScope? contracts (some libraryName) path
+          some decl
       | _ => none
   | Expr.call (Expr.ident name) _ => do
       let fn ← freeFunctions.find? (fun fn => fn.name == some name)
@@ -11076,26 +11134,42 @@ def Expr.callSingleReturnDeclTy?
     element, or a mapping value. `resolveStructs` cannot type a call result,
     and `expandUsing` used to rewrite only a member taken DIRECTLY on the call
     (`f().x`), so a member further down the path (`f().m[k].a`) stayed an
-    unresolved `.a` and the whole contract failed to lower. -/
-def Expr.callRootedPathDeclTy?
+    unresolved `.a` and the whole contract failed to lower. This variant
+    also returns the scope (contract or library) the type's unqualified struct
+    names are relative to: a library-qualified root
+    call `L.f()` is typed in `L`, and a field in the scope declaring its struct.
+    Struct names are looked up in that scope first (another library may
+    declare a struct of the same name). -/
+def Expr.callRootedPathDeclTyScoped?
     (contracts : List ContractDecl) (freeFunctions : List FunctionDecl) :
-    Expr -> Option Ty
-  | call@(Expr.call _ _) =>
-      Expr.callSingleReturnDeclTy? contracts freeFunctions call
+    Expr -> Option (Ty × Option Name)
+  | call@(Expr.call (Expr.member (Expr.typeName (Ty.user libraryPath)) _) _) => do
+      let ty ← Expr.callSingleReturnDeclTy? contracts freeFunctions call
+      some (ty, pathLast? libraryPath)
+  | call@(Expr.call _ _) => do
+      let ty ← Expr.callSingleReturnDeclTy? contracts freeFunctions call
+      some (ty, none)
   | Expr.member base member => do
-      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      let (baseTy, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions base
       let path ← Ty.structPath? baseTy
-      let structName ← pathLast? path
-      let decl ← ContractDecls.findStructDeclByName? contracts structName
+      let (decl, declScope) ←
+        ContractDecls.findStructDeclWithScope? contracts scope? path
       let field ← StructDecl.field? decl member
-      some field.ty
+      some (field.ty, some declScope)
   | Expr.index base _ => do
-      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      let (baseTy, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions base
       match baseTy with
-      | Ty.array elementTy _ => some elementTy
-      | Ty.mapping _ valueTy => some valueTy
+      | Ty.array elementTy _ => some (elementTy, scope?)
+      | Ty.mapping _ valueTy => some (valueTy, scope?)
       | _ => none
   | _ => none
+
+def Expr.callRootedPathDeclTy?
+    (contracts : List ContractDecl) (freeFunctions : List FunctionDecl)
+    (expr : Expr) : Option Ty :=
+  (Expr.callRootedPathDeclTyScoped? contracts freeFunctions expr).map Prod.fst
 
 /-- The struct declaration a call-rooted access path (`f().m[k]`, `f().d`, …,
     see `Expr.callRootedPathDeclTy?`) points at. The bare call itself is left
@@ -11105,34 +11179,11 @@ def Expr.callRootedPathStructDecl?
     Expr -> Option StructDecl
   | Expr.call _ _ => none
   | expr => do
-      let ty ← Expr.callRootedPathDeclTy? contracts freeFunctions expr
+      let (ty, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions expr
       let path ← Ty.structPath? ty
-      let structName ← pathLast? path
-      ContractDecls.findStructDeclByName? contracts structName
-
-/-- The struct declaration a struct type names, looked up in `scope?` first
-    (an unqualified struct in the signature of a function declared in
-    `scope?`), then by its qualifier, then anywhere in the contract set. -/
-def ContractDecls.findStructDeclForPath? (contracts : List ContractDecl)
-    (scope? : Option Name) (path : Path) : Option StructDecl := do
-  let structName ← pathLast? path
-  let inContract := fun (contractName : Name) => do
-    let decl ← ContractDecl.findByName? contracts contractName
-    decl.items.findSome? (fun item =>
-      match item with
-      | ContractItem.structDecl structDecl =>
-          if structDecl.name == structName then some structDecl else none
-      | _ => none)
-  let qualifier? :=
-    match path.segments with
-    | [contractName, _] => some contractName
-    | _ => none
-  match qualifier?.bind inContract with
-  | some found => some found
-  | none =>
-      match scope?.bind inContract with
-      | some found => some found
-      | none => ContractDecls.findStructDeclByName? contracts structName
+      let (decl, _) ← ContractDecls.findStructDeclWithScope? contracts scope? path
+      some decl
 
 /-- The declared single return type of a VALUE-returning call that
     `resolveStructs` cannot type, with the contract scope its struct names are

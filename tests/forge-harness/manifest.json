@@ -16053,6 +16053,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "getter-path-struct-scope",
+   "description": "CALL-ROOTED PATH THROUGH A STRUCT NAME DECLARED IN SEVERAL LIBRARIES: _mark(Store.get().sets[setId].flags, id, bit, on) failed to lower because the call-rooted path walk looked every struct name up file-wide by bare name, so the Set of Store.Main.sets was an earlier library's Set (no flags field). The walk now carries the scope a type is written in (the getter's library, then each struct's declaring scope) and looks struct names up there first. Covers a mapping-of-UDVT argument through the path (set and clear bits), a counter beside it, two set ids, and the other library's Set used alongside. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/getter-path-struct-scope",
+    "match_contract": "GetterPathStructScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/getter-path-struct-scope/src/GetterPathStructScope.sol",
+    "contract": "PathScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.GetterPathStructScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.GetterPathStructScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.GetterPathStructScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "pathScopeMatch",
+      "expr": "SolidCore.Solidity.Witness.GetterPathStructScope.pathScopeMatchOn SolidCore.Solidity.SolcAstImport.GetterPathStructScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
