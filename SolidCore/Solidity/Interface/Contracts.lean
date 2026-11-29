@@ -1756,7 +1756,8 @@ def ContractDecl.directCoreFunctions? (storageNames : List Name)
     (internalFnIds : List (Name × Nat))
     (eventIndexedEnv : EventIndexedEnv)
     (overloadEvents : List EventDecl)
-    (decl : ContractDecl) :
+    (decl : ContractDecl)
+    (scopeSelectorEnv? : Option SelectorEnv := none) :
     Option (List CoreFunctionDef) := do
   let getters ←
     filterMapOption (StateVarDecl.toCoreGetterIfPublic? storageNames constants)
@@ -1784,6 +1785,7 @@ def ContractDecl.directCoreFunctions? (storageNames : List Name)
             (structEnv := ContractDecl.structEnvFromContracts contracts)
             (eventIndexedEnv := eventIndexedEnv)
             (overloadEvents := overloadEvents)
+            (scopeSelectorEnv? := scopeSelectorEnv?)
         -- BUG#6: a LIBRARY's dispatch entrypoints answer to the
         -- library-qualified selector (what solc's delegatecall dispatch
         -- hashes), keeping callee dispatch symmetric with the caller-side
@@ -2452,6 +2454,11 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
   -- storage/immutable variable that shadows a same-name file-level constant is
   -- read from storage instead of being constant-folded (and a derived
   -- contract's constant does not leak into a base entrypoint body).
+  -- The selector entries of every function in scope, hashed once here rather
+  -- than once per function lowered (each `toCore?` below gets the same
+  -- `availableFunctions`/`sourceFunctions`).
+  let availableSelectorEnv :=
+    FunctionDecls.selectorEntries (availableFunctions ++ sourceFunctions)
   let functionGroups ←
     mapOption
       (fun decl =>
@@ -2461,7 +2468,8 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
           stateEnv externalCallKindEnv allContracts
           dispatchOrder sourceUsingDecls modifiers availableFunctions
           sourceFunctions eventArgEnv errorArgEnv internalFnIds eventIndexedEnv
-          (contractEvents ++ visibleSourceEvents) decl)
+          (contractEvents ++ visibleSourceEvents) decl
+          (scopeSelectorEnv? := some availableSelectorEnv))
       dispatchOrder
   -- Function-boundary refactor stage 3: value-boundary synthetic helpers
   -- (library `__library_*`, super/base helpers) get selector-less table entries
@@ -2487,6 +2495,7 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
       (internalFnIds := internalFnIds) (structEnv := structEnv)
       (eventIndexedEnv := eventIndexedEnv)
       (overloadEvents := contractEvents ++ visibleSourceEvents)
+      (scopeSelectorEnv? := some availableSelectorEnv)
   let libraryInternalEntries ←
     filterMapOption
       (fun fn =>

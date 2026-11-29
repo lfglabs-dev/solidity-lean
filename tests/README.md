@@ -59,7 +59,13 @@ python3 scripts/lowering_diagnostic.py path/to/File.sol --contract Name \
 ```
 
 It prints `import:`, `typecheck:` and `lowering:` lines and exits 0 only when
-the contract lowers. For a flattened file whose unreachable library code
+the contract lowers. The Lean file runs with the native `specHuntNative`
+plugin loaded (built first with `lake build specHuntNative`), so the checks and
+the failure search run as compiled code; `--interpreted` uses Lean's IR
+interpreter instead (about 6x slower), and a failed native run is retried
+interpreted. On a flattened contract of about 8k lines one lowering pass takes
+about 6 s natively, and a full failure search on an 11k-line contract about
+5 minutes. For a flattened file whose unreachable library code
 holds inline assembly, add `--prune-unreachable` (and `--drop-function NAME`
 for entry points left out of the model); see `docs/entry-point-pruning.md`
 and `tests/test_entry_point_pruning.py`. The search itself is pinned by

@@ -12131,11 +12131,19 @@ def FunctionDecl.toCore? (storageNames : List Name) (constants : ConstantEnv)
     (internalFnIds : List (Name × Nat) := [])
     (structEnv : StructEnv := [])
     (eventIndexedEnv : EventIndexedEnv := [])
-    (overloadEvents : List EventDecl := []) :
+    (overloadEvents : List EventDecl := [])
+    (scopeSelectorEnv? : Option SelectorEnv := none) :
     Option CoreFunctionDef := do
   let decl := FunctionDecl.inlineConstants constants decl
+  -- `scopeSelectorEnv?`, when given, must be
+  -- `FunctionDecls.selectorEntries (functions ++ freeFunctions)`: the caller
+  -- computes it once for all the functions of a contract instead of hashing
+  -- every signature in scope again for each function (`filterMap` over a cons,
+  -- so the resulting list is the same).
   let selectorEnv :=
-    FunctionDecls.selectorEntries (decl :: functions ++ freeFunctions)
+    match scopeSelectorEnv? with
+    | some scopeEnv => FunctionDecls.selectorEntries [decl] ++ scopeEnv
+    | none => FunctionDecls.selectorEntries (decl :: functions ++ freeFunctions)
   let decl := FunctionDecl.resolveFunctionAddresses selectorEnv decl
   let decl := FunctionDecl.resolveSelectors selectorEnv decl
   let name ← FunctionDecl.coreName? decl
