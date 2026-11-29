@@ -16087,6 +16087,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "internal-getter-qualified-struct",
+   "description": "UNQUALIFIED LIBRARY GETTER RETURNING A QUALIFIED STRUCT NAMED IN SEVERAL LIBRARIES: require(IdList.add({s: _entry({id: id}).members, v: v}), Duplicate(v)) inside a library, with _entry private and returning Store.Set storage, failed to lower because the unqualified-call case of Expr.callSingleStorageStructReturnDecl? looked the struct up by its bare name file-wide and found an earlier library's Set (no members field). The lookup now honours the qualifier (ContractDecls.findStructDeclWithScope?). Covers a named-argument library call through the getter inside require with a custom error (success and duplicate revert), a counter and a nested struct of a third library's Set written through the same getter, and two ids. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/internal-getter-qualified-struct",
+    "match_contract": "InternalGetterQualifiedStructForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/internal-getter-qualified-struct/src/InternalGetterQualifiedStruct.sol",
+    "contract": "QualifiedStructTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InternalGetterQualifiedStruct"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "qualifiedStructMatch",
+      "expr": "SolidCore.Solidity.Witness.InternalGetterQualifiedStruct.qualifiedStructMatchOn SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

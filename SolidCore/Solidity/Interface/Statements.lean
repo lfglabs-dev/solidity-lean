@@ -11103,8 +11103,10 @@ def Expr.callSingleStorageStructReturnDecl?
       match fn.returns with
       | [ret] => do
           let path ← Ty.structPath? ret.ty
-          let structName ← pathLast? path
-          ContractDecls.findStructDeclByName? contracts structName
+          -- A qualified return type `L.S` names `L`'s struct (another
+          -- library may declare a struct of the same name).
+          let (decl, _) ← ContractDecls.findStructDeclWithScope? contracts none path
+          some decl
       | _ => none
   | _ => none
 

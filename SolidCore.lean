@@ -195,3 +195,4 @@ import SolidCore.Witness.LibraryStructNameScope
 import SolidCore.Witness.LibraryStructFieldScope
 import SolidCore.Witness.UsingOnLibraryGetterPath
 import SolidCore.Witness.GetterPathStructScope
+import SolidCore.Witness.InternalGetterQualifiedStruct
