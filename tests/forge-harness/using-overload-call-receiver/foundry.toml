@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/using-overload-call-receiver/out"
+cache_path = "../../.foundry-suites/using-overload-call-receiver/cache"
+evm_version = "cancun"

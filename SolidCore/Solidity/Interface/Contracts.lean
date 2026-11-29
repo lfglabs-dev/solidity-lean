@@ -334,12 +334,51 @@ def ContractItem.expandUsingSurface (contracts : List ContractDecl)
   | ContractItem.usingDecl decl => some (ContractItem.usingDecl decl)
   | other => some other
 
+def namesCount (target : Name) : List Name -> Nat
+  | [] => 0
+  | name :: rest =>
+      (if name == target then 1 else 0) + namesCount target rest
+
+/-- The inline library functions of `contracts` under their helper names
+    (`libraryHelperNameForIndex`, the names `L.f(...)` calls are rewritten to),
+    signatures only. -/
+def ContractDecls.libraryHelperSignatures (contracts : List ContractDecl) :
+    List FunctionDecl :=
+  concatMapList
+    (fun decl =>
+      if ContractDecl.isLibrary decl then
+        let (out, _) :=
+          (ContractDecl.directOrdinaryFunctions decl).foldl
+            (fun (acc : List FunctionDecl × List Name) fn =>
+              let (out, seen) := acc
+              match fn.name with
+              | some functionName =>
+                  if FunctionDecl.isInlineLibraryFunction fn then
+                    let helperName :=
+                      libraryHelperNameForIndex decl.name functionName
+                        (namesCount functionName seen)
+                    (out ++ [{ fn with name := some helperName, body := none }],
+                      functionName :: seen)
+                  else (out, seen)
+              | none => (out, seen))
+            ([], [])
+        out
+      else [])
+    contracts
+
 def ContractDecl.expandUsingSurface (contracts : List ContractDecl)
     (freeFunctions : List FunctionDecl) (sourceUsingDecls : List UsingDecl)
     (decl : ContractDecl) : ContractDecl :=
   let usingDecls := ContractDecl.directUsingDecls decl ++ sourceUsingDecls
+  -- The expansion rewrites an attached or library-qualified call to its
+  -- helper name (`k.asB()` becomes `__library_L_asB(k)`); the helpers'
+  -- signatures under those names let the receiver typing of a further
+  -- attached call see its declared return type, so the overload is chosen by
+  -- that type (`k.asB().tag()` with `tag` overloaded on two user-defined value
+  -- types over the same underlying type).
   let usingFunctionScope :=
-    freeFunctions ++ concatMapList ContractDecl.directOrdinaryFunctions contracts
+    freeFunctions ++ concatMapList ContractDecl.directOrdinaryFunctions contracts ++
+      ContractDecls.libraryHelperSignatures contracts
   let stateEnv := StateVars.extendTypeEnv [] (ContractDecl.directStateVars decl)
   { decl with
     items :=
@@ -353,11 +392,6 @@ def ContractDecl.expandDirectUsingSurface (contracts : List ContractDecl)
     decl
   else
     ContractDecl.expandUsingSurface contracts freeFunctions [] decl
-
-def namesCount (target : Name) : List Name -> Nat
-  | [] => 0
-  | name :: rest =>
-      (if name == target then 1 else 0) + namesCount target rest
 
 def duplicateNames (names : List Name) : List Name :=
   names.filter (fun name => namesCount name names > 1)
@@ -573,33 +607,6 @@ def FunctionDecls.libraryHelperFunctionsFor (libraryName : Name)
               FunctionDecl.inlineConstants constants helper :: tail
           | none => tail
       | none => tail
-
-/-- The inline library functions of `contracts` under their helper names
-    (`libraryHelperNameForIndex`, the names `L.f(...)` calls are rewritten to),
-    signatures only. -/
-def ContractDecls.libraryHelperSignatures (contracts : List ContractDecl) :
-    List FunctionDecl :=
-  concatMapList
-    (fun decl =>
-      if ContractDecl.isLibrary decl then
-        let (out, _) :=
-          (ContractDecl.directOrdinaryFunctions decl).foldl
-            (fun (acc : List FunctionDecl × List Name) fn =>
-              let (out, seen) := acc
-              match fn.name with
-              | some functionName =>
-                  if FunctionDecl.isInlineLibraryFunction fn then
-                    let helperName :=
-                      libraryHelperNameForIndex decl.name functionName
-                        (namesCount functionName seen)
-                    (out ++ [{ fn with name := some helperName, body := none }],
-                      functionName :: seen)
-                  else (out, seen)
-              | none => (out, seen))
-            ([], [])
-        out
-      else [])
-    contracts
 
 /-- The library functions that are inlined as helpers, with each library's own
     `using` directives expanded. `externalTypeEnv` (the external-call entries of

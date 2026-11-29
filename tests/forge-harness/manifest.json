@@ -16223,6 +16223,48 @@
      }
     ]
    }
+  },
+  {
+   "name": "using-overload-call-receiver",
+   "description": "USING-FOR OVERLOAD ON TWO VALUE TYPES OVER ONE UNDERLYING TYPE, CALL-RESULT RECEIVER: k.asWide().read() with read overloaded on Narrow and Wide (both bytes32) silently called read(Narrow) (value masked to 160 bits), because the contract-code using expansion could not type the helper-renamed receiver call; the expansion scope now lists the inline library functions under their helper names. With overloads of different return types the typechecker also rejected the program as ambiguous (solc accepts): pathIsAdjacentAliasIn took any two adjacent single-name entries for a short/qualified alias pair, so a file-level value type was implicitly convertible to the next one declared; an alias pair now needs the second path to be longer and end in the first one's name, and the implicit conversion Narrow -> Wide is rejected like solc (invalid/AdjacentValueTypes.sol). Covers both overloads through attached and library-qualified call receivers, a chain of attached calls whose overload flips at each step, and the local-receiver form. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata and checks the rejection.",
+   "forge": {
+    "root": "tests/forge-harness/using-overload-call-receiver",
+    "match_contract": "UsingOverloadCallReceiverForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-overload-call-receiver/src/UsingOverloadCallReceiver.sol",
+    "contract": "OverloadReceiverTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver"
+   },
+   "solc_rejects": [
+    "tests/forge-harness/using-overload-call-receiver/invalid/AdjacentValueTypes.sol"
+   ],
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingOverloadCallReceiver"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "overloadReceiverMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingOverloadCallReceiver.overloadReceiverMatchOn SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "adjacentValueTypesRejected",
+      "expr": "SolidCore.Solidity.Witness.UsingOverloadCallReceiver.adjacentValueTypesRejected",
+      "expect": "true"
+     }
+    ]
+   }
   }
  ]
 }

@@ -117,6 +117,11 @@ def lookupUserValueType? (ctx : TypeContext) (path : Path) :
     Option Ty :=
   lookupPath? path ctx.userValueTypes
 
+/-- `qualified` is the scope-qualified spelling `C.T` of the short name `T`,
+    registered right after it. Two adjacent entries are such an alias pair
+    only when the second one is a longer path ending in the first one's name:
+    two distinct file-level types declared one after the other (`type A is
+    bytes32; type B is bytes32;`) are not aliases of each other. -/
 def pathIsAdjacentAliasIn {α : Type} (short qualified : Path) :
     List (Path × α) -> Bool
   | [] => false
@@ -124,7 +129,9 @@ def pathIsAdjacentAliasIn {α : Type} (short qualified : Path) :
   | (candidate, _) :: tail =>
       match tail with
       | («alias», _) :: _ =>
-          (candidate == short && «alias» == qualified) ||
+          (candidate == short && «alias» == qualified &&
+              1 < qualified.segments.length &&
+              qualified.segments.getLast? == short.segments.getLast?) ||
             pathIsAdjacentAliasIn short qualified tail
       | [] => false
 
