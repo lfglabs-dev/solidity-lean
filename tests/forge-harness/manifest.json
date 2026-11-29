@@ -15985,6 +15985,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "library-struct-field-scope",
+   "description": "STRUCT FIELD NAMING A SAME-SCOPE STRUCT SHADOWED FILE-WIDE: struct AddressSet { Set _inner; } in library Members, with another library declaring a different struct Set earlier in the file. Wherever AddressSet was used, its field type Set was resolved with the file-wide (earliest) unqualified entry, so set._inner.positions[a] did not lower. Struct declarations now enter the struct environment with such fields resolved against their own scope's structs, keeping the written path. Covers adds through a third library's storage struct, duplicate detection, array length and element reads through the nested field, and the other library's Set used alongside. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/library-struct-field-scope",
+    "match_contract": "LibraryStructFieldScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/library-struct-field-scope/src/LibraryStructFieldScope.sol",
+    "contract": "FieldScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LibraryStructFieldScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "fieldScopeMatch",
+      "expr": "SolidCore.Solidity.Witness.LibraryStructFieldScope.fieldScopeMatchOn SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

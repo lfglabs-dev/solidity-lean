@@ -750,39 +750,86 @@ def StructEnv.extendQualifiedDecls (scope : Name)
       StructEnv.extendQualifiedDecls scope
         (StructEnv.extendQualifiedDecl env scope decl) rest
 
+/-- Struct names declared directly in two or more of `contracts`. -/
+def ContractDecls.ambiguousStructNames (contracts : List ContractDecl) : List Name :=
+  let names := concatMapList
+    (fun decl => (ContractDecl.directStructs decl).map StructDecl.name) contracts
+  names.filter (fun n => (names.filter (· == n)).length >= 2)
+
+/-- A field type naming, unqualified, a struct of its own scope whose name is
+    `ambiguous` (also declared elsewhere), qualified by that scope
+    (`Lib.Set`). -/
+def Ty.qualifyScopeStructNames (scope : Name) (names : List Name) : Ty -> Ty
+  | Ty.array element size =>
+      Ty.array (Ty.qualifyScopeStructNames scope names element) size
+  | Ty.mapping key value =>
+      Ty.mapping (Ty.qualifyScopeStructNames scope names key)
+        (Ty.qualifyScopeStructNames scope names value)
+  | Ty.user path =>
+      match path.segments with
+      | [name] =>
+          if names.contains name then Ty.user (qualifiedPath scope name)
+          else Ty.user path
+      | _ => Ty.user path
+  | other => other
+
+/-- The structs declared directly in `decl`. A field type naming, unqualified,
+    one of them whose name is also declared by another contract or library
+    (`ambiguous`) is qualified by `decl` (`struct AddressSet { Set _inner; }`
+    inside a library declaring `Set` becomes `Lib.Set`): unqualified struct
+    entries are file-wide, so the field would otherwise resolve, wherever the
+    outer struct is used, to the other scope's struct. Unambiguous names are
+    left as written. -/
+def ContractDecl.scopedStructs (ambiguous : List Name) (decl : ContractDecl) :
+    List StructDecl :=
+  let structs := ContractDecl.directStructs decl
+  let names := (structs.map StructDecl.name).filter ambiguous.contains
+  if names.isEmpty then structs
+  else
+    structs.map (fun s =>
+      { s with
+        fields := s.fields.map (fun f =>
+          { f with ty := Ty.qualifyScopeStructNames decl.name names f.ty }) })
+
 def StructEnv.extendContractDecls (env : StructEnv)
-    (decl : ContractDecl) : StructEnv :=
+    (decl : ContractDecl) (ambiguous : List Name := []) : StructEnv :=
   StructEnv.extendDecls
     (StructEnv.extendQualifiedDecls decl.name env
-      (ContractDecl.directStructs decl))
+      (ContractDecl.scopedStructs ambiguous decl))
     -- BUG#6: unqualified aliases keep the declaring-scope stamp (see enums).
-    ((ContractDecl.directStructs decl).map (StructDecl.stampScope decl.name))
+    ((ContractDecl.scopedStructs ambiguous decl).map (StructDecl.stampScope decl.name))
 
 def StructEnv.extendContractQualifiedDecls (env : StructEnv)
-    (decl : ContractDecl) : StructEnv :=
+    (decl : ContractDecl) (ambiguous : List Name := []) : StructEnv :=
   StructEnv.extendQualifiedDecls decl.name env
-    (ContractDecl.directStructs decl)
+    (ContractDecl.scopedStructs ambiguous decl)
 
 def ContractDecl.structEnvFromContracts (contracts : List ContractDecl) :
     StructEnv :=
+  let ambiguous := ContractDecls.ambiguousStructNames contracts
   contracts.foldl
     (fun env decl =>
-      StructEnv.extendContractDecls env decl)
+      StructEnv.extendContractDecls env decl ambiguous)
     []
 
+/-- `ambiguous` defaults to the struct names declared twice among `contracts`;
+    a caller passing a sub-list (one linearization) passes the file-wide list. -/
 def ContractDecl.structEnvFromContractsInScope (env : StructEnv)
-    (contracts : List ContractDecl) : StructEnv :=
+    (contracts : List ContractDecl)
+    (ambiguous : List Name := ContractDecls.ambiguousStructNames contracts) :
+    StructEnv :=
   contracts.reverse.foldl
     (fun env decl =>
       StructEnv.extendDecls env
-        ((ContractDecl.directStructs decl).map
+        ((ContractDecl.scopedStructs ambiguous decl).map
           (StructDecl.stampScope decl.name)))
     env
 
 def ContractDecl.structEnvWithQualifiedContracts (env : StructEnv)
     (contracts : List ContractDecl) : StructEnv :=
+  let ambiguous := ContractDecls.ambiguousStructNames contracts
   contracts.foldl
-    (fun env decl => StructEnv.extendContractQualifiedDecls env decl)
+    (fun env decl => StructEnv.extendContractQualifiedDecls env decl ambiguous)
     env
 
 def ModifierInvocation.targetsContract? (contracts : List ContractDecl)
@@ -960,6 +1007,7 @@ def ContractDecl.resolveStructsInHierarchy (env : StructEnv)
     (contracts : List ContractDecl) (decl : ContractDecl) : ContractDecl :=
   let scope := (ContractDecl.dispatchOrder? contracts decl).getD [decl]
   let env := ContractDecl.structEnvFromContractsInScope env scope
+    (ContractDecls.ambiguousStructNames contracts)
   ContractDecl.resolveStructsWithInheritedVars env
     (ContractDecl.inheritedStateVars contracts decl) decl
 
