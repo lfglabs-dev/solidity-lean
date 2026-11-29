@@ -15643,6 +15643,41 @@
      }
     ]
    }
+  },
+  {
+   "name": "asm-transient-slots",
+   "description": "TRANSIENT STORAGE IDIOM (transientYul, docs/assembly-idioms.md): a pureYul-subset block that may also tstore(slot, value) and assign x := tload(slot) (slots/values computed by memory-free Yul, user-defined value type slots read through unwrap) expands to fresh uint256 locals and the leaves transientStore/transientLoad, lowered to the core statements transientStoreWord/transientLoadWord over the transient map Solidity transient state variables use. Verbatim OpenZeppelin Contracts v5.7.0 TransientSlot (boolean/address/int256/bytes32 slots) and ReentrancyGuardTransient (nested nonReentrant reverts), and a made-up queue at base + i next to a transient length, each step self-contained within one call. Forge pins success and exact returndata per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/asm-transient-slots",
+    "match_contract": "AsmTransientSlotsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/asm-transient-slots/src/AsmTransientSlots.sol",
+    "contract": "BatchQueue",
+    "namespace": "SolidCore.Solidity.SolcAstImport.AsmTransientSlots",
+    "prune_unreachable": true
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.AsmTransientSlots"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.AsmTransientSlots.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "sequenceMatches",
+      "expr": "SolidCore.Solidity.Witness.AsmTransientSlots.sequenceMatchesOn SolidCore.Solidity.SolcAstImport.AsmTransientSlots.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

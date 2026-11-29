@@ -11037,6 +11037,16 @@ def checkAsmIdiom (env : CheckEnv) :
       require (slotIsWord && !env.isLocalStorageRef slotVar)
         (TypeError.unsupported
           "assembly idiom: slot value is not a bytes32/uint256 local")
+  | Solidity.AsmIdiom.transientStore slot value => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? value == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient store operands are not uint256 locals")
+  | Solidity.AsmIdiom.transientLoad target slot => do
+      require (env.lookupVar? slot == some (Solidity.Ty.uint 256) &&
+          env.lookupVar? target == some (Solidity.Ty.uint 256))
+        (TypeError.unsupported
+          "assembly idiom: transient load operands are not uint256 locals")
   | Solidity.AsmIdiom.revertBytes payload => do
       require (env.lookupVar? payload == some Solidity.Ty.bytes &&
           env.lookupLocalDataLocation? payload == some Solidity.DataLocation.memory)

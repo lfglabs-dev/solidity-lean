@@ -3638,6 +3638,21 @@ def AsmIdiom.lowerCore? (storageRefEnv : StorageRefEnv) (env : TypeEnv) :
       some
         (SolidCore.Solidity.Source.Stmt.storageAliasAssignSlotOf target
           (SolidCore.Solidity.Source.Expr.var slotVar) layout)
+  | AsmIdiom.transientStore slot value => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let valueTy ← TypeEnv.lookup? env value
+      if slotTy == Ty.uint 256 && valueTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientStoreWord
+          (SolidCore.Solidity.Source.Expr.var slot)
+          (SolidCore.Solidity.Source.Expr.var value))
+  | AsmIdiom.transientLoad target slot => do
+      let slotTy ← TypeEnv.lookup? env slot
+      let targetTy ← TypeEnv.lookup? env target
+      if slotTy == Ty.uint 256 && targetTy == Ty.uint 256 then some () else none
+      some
+        (SolidCore.Solidity.Source.Stmt.transientLoadWord target
+          (SolidCore.Solidity.Source.Expr.var slot))
   | AsmIdiom.revertBytes payload => do
       let ty ← TypeEnv.lookup? env payload
       if ty == Ty.bytes then some () else none

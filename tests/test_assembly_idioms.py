@@ -425,3 +425,45 @@ def test_template_near_misses_keep_todays_rejection(tmp_path, name):
     src = gate.SourceAst(source=str(path), ast=ast)
     assert gate.detect_inline_assembly(reg.entry_by_id('X-ASM'), src)
 
+
+# --- transient storage (`transientYul`) ----------------------------------------
+
+TRANSIENT_ACCEPTED = {
+    'offset-store': ('bytes32 base = LOC; assembly { tstore(add(base, a), b) }', 'uint256 a, uint256 b', 'uint256 r', ''),
+    'offset-load': ('bytes32 base = LOC; assembly { r := tload(add(base, a)) }', 'uint256 a, uint256 b', 'uint256 r', 'view'),
+    'bool-load': ('assembly { r := tload(a) }', 'uint256 a, uint256 b', 'bool r', 'view'),
+    'address-load': ('assembly { r := tload(a) }', 'uint256 a, uint256 b', 'address r', 'view'),
+    'udvt-slot': ('assembly { tstore(s, b) }', 'Slot s, uint256 b', 'uint256 r', ''),
+}
+TRANSIENT_NEAR_MISSES = {
+    'tload-in-expression': ('assembly { r := add(tload(a), 1) }', 'uint256 a, uint256 b', 'uint256 r', 'view'),
+    'tstore-three-args': ('assembly { tstore(a, b) sstore(a, b) }', 'uint256 a, uint256 b', 'uint256 r', ''),
+    'narrow-load': ('assembly { r := tload(a) }', 'uint256 a, uint256 b', 'uint8 r', 'view'),
+    'tload-into-yul-local': ('assembly { let x := tload(a) r := x }', 'uint256 a, uint256 b', 'uint256 r', 'view'),
+}
+
+
+def transient_unit(body, params, returns, mutability):
+    return pure_unit(body, params, returns, mutability).replace(
+        'contract Probe {', 'type Slot is bytes32;\ncontract Probe {\n    bytes32 private constant LOC = bytes32(uint256(5));')
+
+
+@pytest.mark.parametrize('name', sorted(TRANSIENT_ACCEPTED))
+def test_transient_yul_accepts(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(transient_unit(*TRANSIENT_ACCEPTED[name]))
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    lean = IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert lean.count('Stmt.asmIdiom (AsmIdiom.transientYul') == 1
+
+
+@pytest.mark.parametrize('name', sorted(TRANSIENT_NEAR_MISSES))
+def test_transient_yul_near_misses_keep_todays_rejection(tmp_path, name):
+    path = tmp_path / f'{name}.sol'
+    path.write_text(transient_unit(*TRANSIENT_NEAR_MISSES[name]))
+    expected = raw_exclusion_message(path)
+    source_name, ast = IMPORTER.run_solc_ast(SOLC, path)
+    with pytest.raises(IMPORTER.ImportError) as exc:
+        IMPORTER.render_module(ast, source_name, 'Probe', 'Probe.Generated', True)
+    assert str(exc.value) == expected
+

@@ -233,6 +233,29 @@ inside `unchecked` and a `let` without a value. Forge pins the exact
 returndata of 60 steps; the witness compares the same bytes and pins the
 `unchecked` wrapping of the expansion.
 
+### `transientYul`: transient storage at computed slots
+
+`transientYul` (`match_transient_yul`) is `pureYul` plus two statements:
+`tstore(slot, value)` as an expression statement and `x := tload(slot)`
+assigning a Solidity variable, with `slot` and `value` in the `pureYul`
+expression subset. It covers OpenZeppelin `TransientSlot.tload`/`tstore`
+(whose slot is a user-defined value type over `bytes32`, read through
+`T.unwrap`) and offset addressing such as `tstore(add(base, i), v)` /
+`x := tload(add(base, i))`. A block needs at least one transient access
+(otherwise it is `pureYul`). A `tload` target may be `uint256`, `int256`,
+`bytes32`, `bool` (stored as `word != 0`) or `address` (stored as
+`address(uint160(word))`): solc cleans a `bool` or `address` at each use, so
+the dirty word Yul would leave and the cleaned value SolidCore stores behave
+the same.
+
+Each access expands to fresh `uint256` locals for its operands and a leaf:
+`transientStore slot value` lowers to the core statement
+`transientStoreWord` (write the word to the transient slot),
+`transientLoad target slot` to `transientLoadWord` (read the transient slot
+into a `uint256` local). Both read and write `State.transient`, the map that
+Solidity `transient` state variables already use, so the two kinds of access
+see the same slots. Neither arm recurses into `Stmt.eval`.
+
 ### Template idioms: fixed OpenZeppelin blocks
 
 The remaining entries match one fixed OpenZeppelin block each. A block is

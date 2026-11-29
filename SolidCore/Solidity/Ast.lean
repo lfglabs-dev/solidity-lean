@@ -278,6 +278,9 @@ inductive YulWordView where
   | bool
   | address
   | fixedBytes
+  /-- A user-defined value type (its canonical name's segments), read
+      through its underlying type. -/
+  | udvt : List Name -> YulWordView -> YulWordView
   deriving Repr, BEq
 
 /-- How a Yul word is stored back into a Solidity variable by a memory-free
@@ -289,6 +292,9 @@ inductive YulTarget where
   | int256
   | bytes32
   | bool
+  /-- Only for a word read with `tload` (`AsmIdiom.transientYul`): stored as
+      `address(uint160(word))`. -/
+  | address
   deriving Repr, BEq
 
 /-- The Yul builtins of the memory-free subset (`docs/assembly-idioms.md`):
@@ -331,6 +337,11 @@ inductive YulStmt where
   | assignExt : Name -> YulTarget -> YulExpr -> YulStmt
   | ifThen : YulExpr -> List YulStmt -> YulStmt
   | block : List YulStmt -> YulStmt
+  /-- `tstore(slot, value)` (only in `AsmIdiom.transientYul`). -/
+  | tstore : YulExpr -> YulExpr -> YulStmt
+  /-- `x := tload(slot)` for a Solidity variable (only in
+      `AsmIdiom.transientYul`). -/
+  | assignExtTload : Name -> YulTarget -> YulExpr -> YulStmt
   deriving Repr, BEq
 
 /-- A recognised inline-assembly IDIOM (`docs/assembly-idioms.md`). General
@@ -398,6 +409,19 @@ inductive AsmIdiom where
       (`digest domainSeparator structHash`): `digest` is the keccak256 of
       `0x1901 ‖ domainSeparator ‖ structHash`. -/
   | typedDataHash : Name -> Name -> Name -> AsmIdiom
+  /-- A Yul block of the `pureYul` subset that may also `tstore(slot, value)`
+      and assign `x := tload(slot)` to a Solidity variable, slots and values
+      computed by memory-free Yul (OpenZeppelin `TransientSlot`, offset
+      addressing `tstore(add(base, i), v)`). Meaning: the `pureYul`
+      expansion, with each transient access through the leaves
+      `transientStore` / `transientLoad`. -/
+  | transientYul : List YulStmt -> AsmIdiom
+  /-- `tstore(slot, value)` of two `uint256` locals; produced by expansion,
+      lowered to the core statement `transientStoreWord`. -/
+  | transientStore : Name -> Name -> AsmIdiom
+  /-- `target := tload(slot)` of two `uint256` locals; produced by
+      expansion, lowered to the core statement `transientLoadWord`. -/
+  | transientLoad : Name -> Name -> AsmIdiom
   deriving Repr, BEq
 
 structure VarBinding where

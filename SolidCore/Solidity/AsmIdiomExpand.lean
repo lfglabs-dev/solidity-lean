@@ -91,6 +91,11 @@ end AsmIdiomExpand
 
 open AsmIdiomExpand
 
+/-- The user-defined type at `path`, as the importer names it. -/
+def pathExpr : List Name -> Option Expr
+  | [] => none
+  | path => some (Expr.typeName (Ty.user { segments := path }))
+
 /-- The Yul word of a Solidity value (`YulWordView`). -/
 def YulWordView.readExpr (value : Expr) : YulWordView -> Option Expr
   | YulWordView.uint => some (conv u256 value)
@@ -99,6 +104,9 @@ def YulWordView.readExpr (value : Expr) : YulWordView -> Option Expr
   | YulWordView.address =>
       some (conv u256 (conv (Ty.uint 160) (conv (Ty.address false) value)))
   | YulWordView.fixedBytes => some (conv u256 (conv (Ty.bytesN 32) value))
+  | YulWordView.udvt path inner => do
+      let typeExpr ← pathExpr path
+      YulWordView.readExpr (Expr.call (Expr.member typeExpr "unwrap") [Arg.positional value]) inner
 
 def YulWordView.read (name : Name) (view : YulWordView) : Option Expr :=
   view.readExpr (ident name)
@@ -109,6 +117,7 @@ def YulTarget.write (word : Expr) : YulTarget -> Expr
   | YulTarget.int256 => conv (Ty.int 256) word
   | YulTarget.bytes32 => conv (Ty.bytesN 32) word
   | YulTarget.bool => bin BinaryOp.ne word (num 0)
+  | YulTarget.address => conv (Ty.address false) (conv (Ty.uint 160) word)
 
 /-- Each builtin as an `unchecked` `uint256` Solidity expression with the
     Yul result for EVERY argument: `div`/`mod`/`addmod`/`mulmod` by zero give
@@ -148,6 +157,15 @@ def YulExpr.toSolidityFuel : Nat -> YulExpr -> Option Expr
       let args ← args.mapM (YulExpr.toSolidityFuel fuel)
       builtin.apply args
 
+def tSlotName (i : Nat) : Name := "__solidcore_yul_tslot" ++ toString i
+def tValueName (i : Nat) : Name := "__solidcore_yul_tvalue" ++ toString i
+
+/-- `YulTarget.write` for a word read from transient storage: a `bool`
+    target gets `word != 0` (any non-zero word is true, as solc's cleanup of a
+    `bool` at each use reads it). -/
+def YulTarget.writeLoaded (word : Expr) (target : YulTarget) : Expr :=
+  target.write word
+
 def YulStmt.toSolidityFuel : Nat -> YulStmt -> Option Stmt
   | 0, _ => none
   | fuel + 1, YulStmt.letVar index value? => do
@@ -168,6 +186,24 @@ def YulStmt.toSolidityFuel : Nat -> YulStmt -> Option Stmt
   | fuel + 1, YulStmt.block body => do
       let body ← body.mapM (YulStmt.toSolidityFuel fuel)
       some (Stmt.block body)
+  -- Transient accesses: compute the operands into fresh `uint256` locals
+  -- (Yul evaluates `tstore`'s arguments right to left; they are side-effect
+  -- free), then the leaf. The names are unique per nesting depth (`fuel`).
+  | fuel + 1, YulStmt.tstore slot value => do
+      let slot ← YulExpr.toSolidityFuel fuel slot
+      let value ← YulExpr.toSolidityFuel fuel value
+      some (Stmt.block
+        [ declU256 (tValueName fuel) value
+        , declU256 (tSlotName fuel) slot
+        , Stmt.asmIdiom (AsmIdiom.transientStore (tSlotName fuel) (tValueName fuel)) ])
+  | fuel + 1, YulStmt.assignExtTload name target slot => do
+      let slot ← YulExpr.toSolidityFuel fuel slot
+      some (Stmt.block
+        [ declU256 (tSlotName fuel) slot
+        , declU256 (tValueName fuel) (num 0)
+        , Stmt.asmIdiom (AsmIdiom.transientLoad (tValueName fuel) (tSlotName fuel))
+        , assignStmt (ident name) (target.writeLoaded (ident (tValueName fuel))) ])
+
 def asmIdiomExpandFuel : Nat := 1024
 
 /-- Wrap arithmetic in `unchecked` unless the idiom already sits in an
@@ -182,6 +218,11 @@ def AsmIdiom.expand? (inUnchecked : Bool) : AsmIdiom -> Option Stmt
   | AsmIdiom.storageSlotBind _ _ => none
   | AsmIdiom.storageSlotBindVar _ _ => none
   | AsmIdiom.revertBytes _ => none
+  | AsmIdiom.transientStore _ _ => none
+  | AsmIdiom.transientLoad _ _ => none
+  | AsmIdiom.transientYul body => do
+      let body ← body.mapM (YulStmt.toSolidityFuel asmIdiomExpandFuel)
+      some (AsmIdiomExpand.wrapUnchecked inUnchecked body)
   | AsmIdiom.memoryArrayRetype result store element => do
       -- `bytes32` word to the element type: the inverse of how a set of that
       -- type stores its values (`bytes32(uint256(uint160(a)))`, `bytes32(u)`,

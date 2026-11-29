@@ -180,3 +180,4 @@ import SolidCore.Witness.SafeErc20Calls
 import SolidCore.Witness.AuthorityUtilsCalls
 import SolidCore.Witness.EnumerableSetValues
 import SolidCore.Witness.DecimalsTypedHash
+import SolidCore.Witness.AsmTransientSlots

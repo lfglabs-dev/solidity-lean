@@ -50,7 +50,7 @@ ANALYSIS_SCALAR_FIELDS: set[tuple[str, str]] = {('ArrayTypeName', 'typeDescripti
 METADATA_SCALAR_FIELDS: set[tuple[str, str]] = {('Mapping', 'keyName'), ('Mapping', 'keyNameLocation'), ('Mapping', 'valueName'), ('Mapping', 'valueNameLocation'), ('ModifierDefinition', 'baseModifiers'), ('ModifierDefinition', 'visibility'), ('SourceUnit', 'absolutePath'), ('SourceUnit', 'license'), ('StructDefinition', 'visibility'), ('StructuredDocumentation', 'text'), ('VariableDeclarationStatement', 'assignments')}
 METADATA_SCALAR_FIELD_SUFFIXES: set[str] = {'baseFunctions', 'canonicalName', 'contractDependencies', 'errorSelector', 'eventSelector', 'functionReturnParameters', 'functionSelector', 'id', 'linearizedBaseContracts', 'memberLocation', 'nameLocation', 'nameLocations', 'overloadedDeclarations', 'referencedDeclaration', 'scope', 'src', 'usedErrors', 'usedEvents'}
 SOURCE_SCALAR_VALUE_DOMAINS: dict[tuple[str, str], set[Any]] = {
-    ('AssemblyIdiom', 'idiom'): {'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'typedDataHash'},
+    ('AssemblyIdiom', 'idiom'): {'memoryArrayRetype', 'optionalReturnCall', 'panicRevert', 'pureYul', 'staticcallBoolUint32', 'staticcallUint8', 'storageSlotBind', 'storageSlotBindVar', 'transientYul', 'typedDataHash'},
     ('Assignment', 'operator'): {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='},
     ('BinaryOperation', 'operator'): {'+', '-', '*', '/', '%', '**', '==', '!=', '<', '>', '<=', '>=', '&&', '||', '&', '|', '^', '<<', '>>'},
     ('ContractDefinition', 'abstract'): {False, True},
@@ -612,10 +612,28 @@ class _NoMatch(Exception):
     pass
 
 
-def _value_type_view(type_id: Any) -> str | None:
-    """`YulWordView` of a Solidity value type, from solc's type identifier."""
+def _value_type_view(type_id: Any, declarations: dict[int, dict[str, Any]] | None = None,
+                     scope_name: str | None = None) -> str | None:
+    """`YulWordView` of a Solidity value type, from solc's type identifier
+    (a user-defined value type through its definition's underlying type)."""
     if not isinstance(type_id, str):
         return None
+    m = re.fullmatch(r"t_userDefinedValueType\$_\w+_\$(\d+)", type_id)
+    if m and declarations is not None:
+        definition = declarations.get(int(m.group(1)))
+        if not isinstance(definition, dict) or definition.get("nodeType") != "UserDefinedValueTypeDefinition":
+            return None
+        canonical = definition.get("canonicalName")
+        underlying = ((definition.get("underlyingType") or {}).get("typeDescriptions") or {}).get("typeIdentifier")
+        inner = _value_type_view(underlying)
+        if not isinstance(canonical, str) or inner is None:
+            return None
+        segments = canonical.split(".")
+        # Inside the contract or library declaring it, the type is named
+        # unqualified (as the source would name it there).
+        if len(segments) == 2 and segments[0] == scope_name:
+            segments = segments[1:]
+        return f"(YulWordView.udvt {lean_list([lean_string(x) for x in segments])} {inner})"
     if re.fullmatch(r"t_uint\d+", type_id):
         return "YulWordView.uint"
     if re.fullmatch(r"t_int\d+", type_id):
@@ -670,13 +688,21 @@ class _PureYulTranslator:
     """Translate a memory-free Yul block to `List YulStmt` Lean source."""
 
     def __init__(self, node: dict[str, Any], function: dict[str, Any] | None,
-                 declarations: dict[int, dict[str, Any]]):
+                 declarations: dict[int, dict[str, Any]], transient: bool = False):
+        self.transient = transient
+        self.transient_ops = 0
         self.node = node
         self.function = function
         self.declarations = declarations
         self.scopes: list[dict[str, int]] = []
         self.next_local = 0
         self.used_refs = 0
+
+    def scope_name(self) -> str | None:
+        """Name of the contract or library enclosing the function."""
+        scope = (self.function or {}).get("scope")
+        contract = self.declarations.get(scope) if isinstance(scope, int) else None
+        return contract.get("name") if isinstance(contract, dict) else None
 
     def local(self, name: str) -> int | None:
         for scope in reversed(self.scopes):
@@ -715,7 +741,9 @@ class _PureYulTranslator:
                     raise _NoMatch
                 return f"(YulExpr.var {index})", False
             declaration = self.external(e)
-            view = _value_type_view((declaration.get("typeDescriptions") or {}).get("typeIdentifier"))
+            view = _value_type_view((declaration.get("typeDescriptions") or {}).get("typeIdentifier"),
+                                    self.declarations if self.transient else None,
+                                    self.scope_name())
             if view is None:
                 raise _NoMatch
             return (f"(YulExpr.ext {lean_string(declaration['name'])} {view})",
@@ -760,11 +788,36 @@ class _PureYulTranslator:
             self.next_local += 1
             self.scopes[-1][name] = index
             return f"(YulStmt.letVar {index} {term})"
+        if kind == "YulExpressionStatement" and self.transient:
+            call = s.get("expression") or {}
+            if (call.get("nodeType") != "YulFunctionCall"
+                    or (call.get("functionName") or {}).get("name") != "tstore"
+                    or len(call.get("arguments") or []) != 2):
+                raise _NoMatch
+            slot, value = (self.expr(a)[0] for a in call["arguments"])
+            self.transient_ops += 1
+            return f"(YulStmt.tstore {slot} {value})"
         if kind == "YulAssignment":
             targets = s.get("variableNames")
             if not isinstance(targets, list) or len(targets) != 1:
                 raise _NoMatch
             target = targets[0]
+            raw = s.get("value") or {}
+            if (self.transient and raw.get("nodeType") == "YulFunctionCall"
+                    and (raw.get("functionName") or {}).get("name") == "tload"):
+                args = raw.get("arguments") or []
+                if len(args) != 1 or (self.local(target.get("name")) is not None
+                                      and _asm_reference_at(self.node, target) is None):
+                    raise _NoMatch
+                slot = self.expr(args[0])[0]
+                declaration = self.external(target)
+                type_id = (declaration.get("typeDescriptions") or {}).get("typeIdentifier")
+                target_ctor = dict(_YUL_TARGETS, t_address="YulTarget.address").get(type_id)
+                if target_ctor is None:
+                    raise _NoMatch
+                self.transient_ops += 1
+                return (f"(YulStmt.assignExtTload {lean_string(declaration['name'])} "
+                        f"{target_ctor} {slot})")
             value, boolean = self.expr(s.get("value"))
             index = self.local(target.get("name"))
             if index is not None and _asm_reference_at(self.node, target) is None:
@@ -816,6 +869,30 @@ def match_pure_yul(node: dict[str, Any], function: dict[str, Any] | None,
         return None
     return {"idiom": "pureYul", "lean": f"AsmIdiom.pureYul {lean_list(body)}"}
 
+
+def match_transient_yul(node: dict[str, Any], function: dict[str, Any] | None,
+                        declarations: dict[int, dict[str, Any]]) -> dict[str, Any] | None:
+    """`pureYul` plus transient storage (OpenZeppelin `TransientSlot`,
+    offset addressing `tstore(add(base, i), v)` / `x := tload(add(base, i))`):
+    expression statements `tstore(slot, value)` and assignments
+    `x := tload(slot)` to a Solidity variable (`uint256`, `int256`,
+    `bytes32`, `bool`, `address`), with slots and values in the `pureYul`
+    subset; user-defined value types read through their underlying type. At
+    least one transient access. Meaning: `AsmIdiom.transientYul`."""
+    if not _asm_annotations_ok(node):
+        return None
+    block = node.get("AST") or {}
+    if block.get("nodeType") != "YulBlock":
+        return None
+    translator = _PureYulTranslator(node, function, declarations, transient=True)
+    try:
+        body = translator.block(block.get("statements"))
+    except _NoMatch:
+        return None
+    if not body or translator.transient_ops == 0 \
+            or translator.used_refs != len(node.get("externalReferences", [])):
+        return None
+    return {"idiom": "transientYul", "lean": f"AsmIdiom.transientYul {lean_list(body)}"}
 
 
 def match_storage_slot_bind_var(node: dict[str, Any], function: dict[str, Any] | None,
@@ -1209,6 +1286,7 @@ ASSEMBLY_IDIOMS: dict[str, Any] = {
     "memoryArrayRetype": match_memory_array_retype,
     "staticcallUint8": match_staticcall_uint8,
     "typedDataHash": match_typed_data_hash,
+    "transientYul": match_transient_yul,
 }
 
 
@@ -1234,7 +1312,9 @@ def _declarations_by_id(ast: Any) -> dict[int, dict[str, Any]]:
 
     def go(item: Any) -> None:
         if isinstance(item, dict):
-            if item.get("nodeType") == "VariableDeclaration" and isinstance(item.get("id"), int):
+            if item.get("nodeType") in ("VariableDeclaration", "UserDefinedValueTypeDefinition",
+                                        "ContractDefinition") \
+                    and isinstance(item.get("id"), int):
                 found[item["id"]] = item
             for child in item.values():
                 go(child)
