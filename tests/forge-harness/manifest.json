@@ -16299,6 +16299,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "calldata-aggregate-storage-copy",
+   "description": "CALLDATA AGGREGATE ASSIGNED TO STORAGE: m[k] = p, s = p and arr = xs with a calldata struct or array reverted with Panic(0) where solc copies: the storage write materialises its value under a dereference budget of nextMemory + 1, and every abiLazy validator wrapper of a calldata value consumes a unit too, so with no memory allocated the budget ran out. The budget now also counts the value's abiLazy wrappers (Runtime.storageMaterializedValue). Covers packed fields into a mapping value and a state struct, a dynamic array grown then shrunk (tail cleared), a struct with a dynamic member and a nested struct, a nested struct member alone, a fixed array, and a dirty uint16 field that reverts the copy with empty data. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/calldata-aggregate-storage-copy",
+    "match_contract": "CalldataAggregateStorageCopyForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/calldata-aggregate-storage-copy/src/CalldataAggregateStorageCopy.sol",
+    "contract": "CalldataCopyTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.CalldataAggregateStorageCopy"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "calldataCopyMatch",
+      "expr": "SolidCore.Solidity.Witness.CalldataAggregateStorageCopy.calldataCopyMatchOn SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

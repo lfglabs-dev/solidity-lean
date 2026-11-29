@@ -201,3 +201,4 @@ import SolidCore.Witness.TupleAssignNestedCallArg
 import SolidCore.Witness.LocalBaseInterfaceConversion
 import SolidCore.Witness.UsingOverloadCallReceiver
 import SolidCore.Witness.TupleAssignExternalCallReceiver
+import SolidCore.Witness.CalldataAggregateStorageCopy
