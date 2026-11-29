@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/struct-member-of-call-result/out"
+cache_path = "../../.foundry-suites/struct-member-of-call-result/cache"
+evm_version = "cancun"

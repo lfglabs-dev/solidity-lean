@@ -15360,6 +15360,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "struct-member-of-call-result",
+   "description": "MEMBER OF A STRUCT RETURNED BY abi.decode OR AN EXTERNAL CALL: abi.decode(d, (P)).b and I(x).g().b failed to lower (resolveStructs cannot type a call result, so the member was never rewritten to its ordinal). Such paths are now typed from the decoded type or the callee's declared single return. Covers contract-local and interface-declared structs, qualified and unqualified decode types, a member used as a named argument and in arithmetic (Panic 0x11), a dirty bool (revert), a state-variable receiver, a conversion receiver, a nested struct member and a guarded call. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata, the external-call sequence under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/struct-member-of-call-result",
+    "match_contract": "StructMemberOfCallResultForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/struct-member-of-call-result/src/StructMemberOfCallResult.sol",
+    "contract": "MemberOfResultTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StructMemberOfCallResult"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "decodeMatch",
+      "expr": "SolidCore.Solidity.Witness.StructMemberOfCallResult.decodeMatchOn SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "callMatch",
+      "expr": "SolidCore.Solidity.Witness.StructMemberOfCallResult.callMatchOn SolidCore.Solidity.SolcAstImport.StructMemberOfCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
