@@ -205,3 +205,4 @@ import SolidCore.Witness.CalldataAggregateStorageCopy
 import SolidCore.Witness.FixedBytesCastOfBitOp
 import SolidCore.Witness.BytesNConstantTypedUse
 import SolidCore.Witness.StoragePointerCallKeyPath
+import SolidCore.Witness.TupleReturnExternalCall

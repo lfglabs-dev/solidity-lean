@@ -9037,4 +9037,80 @@ def Stmt.anfNormalizeSelf?
       if pre.isEmpty then none else done pre (Stmt.revertCall e')
   | _ => none
 
+/-- A tuple return `return (e₀, …, eₙ);` with a component that contains a
+    high-level external call (`return (q.v(), x);`). The dedicated tuple-return
+    lowering hoists internal calls only, so such a return did not lower.
+    solc evaluates the components left to right, then converts them to the
+    return types. Each component is hoisted in source order (its own calls
+    into temps, sharing one name supply); every component before the LAST one
+    that hoisted anything is then itself materialised into a value temp right
+    after its own prelude, so a later component's call cannot observe or
+    reorder its evaluation (a checked operation's revert, a state read). A
+    literal or a plain local/temp identifier is left in place (a later call
+    cannot change it). Components after the last hoist stay in the residual
+    tuple, still evaluated after every call. Declines (`none`) when no
+    component hoists an external call, or when a component that would have to
+    be materialised is not of value type (a reference is evaluated as a
+    pointer by solc and copied only on return, which a temp would not
+    preserve), keeping the previous fail-closed behaviour. -/
+def Stmt.anfTupleReturnExternalCall?
+    (structEnv : StructEnv)
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (items : List TupleItem) : Option Stmt := do
+  let step := fun (acc : Nat × List (List Stmt × TupleItem)) (item : TupleItem) =>
+    let (c, out) := acc
+    match item with
+    | TupleItem.hole => (c, out ++ [([], TupleItem.hole)])
+    | TupleItem.value e =>
+        let (c', pre, e') := Expr.anfHoist functions freeFunctions env
+          externalCallKindEnv storageNames anfHoistFuel c e
+        (c', out ++ [(pre, TupleItem.value e')])
+  let (counter, parts) := items.foldl step (0, [])
+  let allPre := parts.flatMap (·.1)
+  let tempEnv := Stmts.anfTempTypeEnv allPre ++ env
+  let hoistsExternal := allPre.any (fun stmt =>
+    match stmt with
+    | Stmt.varDecl [_] (some init) =>
+        (Expr.externalMemberSingleReturnCallTy? storageNames tempEnv
+          externalCallKindEnv init).isSome
+    | _ => false)
+  if !hoistsExternal then none
+  let indexed := (List.range parts.length).zip parts
+  let lastHoist := indexed.foldl
+    (fun acc (entry : Nat × List Stmt × TupleItem) =>
+      if entry.2.1.isEmpty then acc else some entry.1) none
+  let lastHoist ← lastHoist
+  let materialiseValue := fun (c : Nat) (pre itemPre : List Stmt)
+      (residuals : List TupleItem) (e : Expr) => do
+    let ty ← Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions
+      (Stmts.anfTempTypeEnv (pre ++ itemPre) ++ env) e
+    if (Ty.anfHoistLocation? ty).isSome then none
+    match ty with
+    | Ty.mapping _ _ => none
+    | _ =>
+        let t := anfHoistName c
+        let decl := Stmt.varDecl
+          [{ name := some t, ty := some (Ty.anfTempTy ty), location := none }]
+          (some e)
+        some (c + 1, pre ++ itemPre ++ [decl],
+          residuals ++ [TupleItem.value (Expr.ident t)])
+  let materialise := fun (acc : Nat × List Stmt × List TupleItem)
+      (entry : Nat × List Stmt × TupleItem) =>
+    let (c, pre, residuals) := acc
+    let (idx, itemPre, item) := entry
+    let keep := (c, pre ++ itemPre, residuals ++ [item])
+    if idx >= lastHoist then some keep else
+    match item with
+    | TupleItem.hole => some keep
+    | TupleItem.value (Expr.literal _) => some keep
+    | TupleItem.value e@(Expr.ident name) =>
+        if !storageNames.contains name then some keep else
+        materialiseValue c pre itemPre residuals e
+    | TupleItem.value e => materialiseValue c pre itemPre residuals e
+  let (_, pre, residuals) ← indexed.foldlM materialise (counter, [], [])
+  some (Stmt.annotateAbi env
+    (Stmt.resolveStructs structEnv env
+      (Stmt.block (pre ++ [Stmt.returnValues (some (Expr.tuple residuals))]))))
+
 end SolidCore.Solidity.Executable

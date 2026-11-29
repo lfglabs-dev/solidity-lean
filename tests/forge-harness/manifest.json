@@ -16435,6 +16435,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "tuple-return-external-call",
+   "description": "TUPLE RETURN WITH AN EXTERNAL CALL COMPONENT: return (q.v(), x) failed to lower (the dedicated tuple-return lowering hoists internal calls only). Each component is now hoisted in source order and every component before the last one that hoists a call is materialised into a value temp after its own prelude (literals and plain locals stay), keeping solc's left-to-right component evaluation. Covers a call followed by an address conversion, a literal, a local receiver, named returns with two calls, a state read before a call, a checked subtraction that panics before a reverting call, two calls in source order with a checked addition between them, an internal state write before/after a call reading the state, a non-view call followed by a state read, and a tuple return from an internal function. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under fail-closed responders.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-return-external-call",
+    "match_contract": "TupleReturnExternalCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-return-external-call/src/TupleReturnExternalCall.sol",
+    "contract": "TupleCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleReturnExternalCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleReturnExternalCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleReturnExternalCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "shapeMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleReturnExternalCall.shapeMatchOn SolidCore.Solidity.SolcAstImport.TupleReturnExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "orderMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleReturnExternalCall.orderMatchOn SolidCore.Solidity.SolcAstImport.TupleReturnExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

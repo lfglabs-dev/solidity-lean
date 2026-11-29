@@ -10109,7 +10109,12 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
                   | TupleItem.hole => false) then
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1
-              else none
+              else
+                -- A component containing a high-level external call has no
+                -- tuple-path lowering either: hoist in solc's left-to-right
+                -- order (declines, keeping the tuple path, otherwise).
+                Stmt.anfTupleReturnExternalCall? structEnv functions
+                  freeFunctions env externalCallKindEnv storageNames items
           | Stmt.returnValues
               (some (Expr.call (Expr.typeName _)
                 [Arg.positional (Expr.member _ "selector")])) => none
