@@ -15165,6 +15165,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "interface-scoped-types",
+   "description": "INTERFACE-SCOPED TYPES UNQUALIFIED IN AN IMPLEMENTATION: a struct/enum declared in an interface is in the scope of every derived contract, so `setMode(uint256, Mode)` in `RegistryTarget is IRegistry` implements `IRegistry.setMode(uint256, IRegistry.Mode)`. The typechecker qualified only a contract's own type names in function signatures and override members, so the two were different signatures and the contract was rejected (duplicateSignature, or 'non-abstract contract inherits unimplemented function' through an intermediate interface and abstract base). Covers enum and struct (calldata) parameters, a struct memory return, a qualified-name return, an enum declared one interface level up with an explicit override, an internal function taking the inherited enum, invalid enum values in calldata (revert) and in conversions (Panic 0x21). Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/interface-scoped-types",
+    "match_contract": "InterfaceScopedTypesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/interface-scoped-types/src/InterfaceScopedTypes.sol",
+    "contract": "RegistryTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InterfaceScopedTypes"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "registryMatch",
+      "expr": "SolidCore.Solidity.Witness.InterfaceScopedTypes.registryMatchOn SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "levelMatch",
+      "expr": "SolidCore.Solidity.Witness.InterfaceScopedTypes.levelMatchOn SolidCore.Solidity.SolcAstImport.InterfaceScopedTypes.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

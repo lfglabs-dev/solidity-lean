@@ -3065,6 +3065,36 @@ def ContractDecl.directFunctionSigsQualifiedLocalTypes
   (ContractDecl.directFunctionSigs decl).map
     (FunctionSig.qualifyLocalUserTypes decl.name localTypeNames)
 
+/-- The contracts whose struct/enum/UDVT names are visible unqualified inside
+    `decl`: `decl` itself, then its bases in C3 order (most-derived first).
+    An inherited type name is in the derived contract's scope, so `M` inside
+    `contract T is I` names `I.M` when `I` declares it. -/
+def ContractDecl.typeScopeOrder (types : TypeContext)
+    (decl : Solidity.ContractDecl) : List Solidity.ContractDecl :=
+  match Solidity.Executable.ContractDecl.dispatchOrder?
+      (types.contractDecls.map Prod.snd) decl with
+  | some order => order
+  | none => [decl]
+
+/-- Qualify every unqualified user type of `sig` with the contract that
+    declares it in `decl`'s type scope (own types first, then inherited ones
+    in linearization order), so a signature written with an inherited short
+    name (`g(M)` in `T is I`) and the base's own signature (`g(I.M)`) are the
+    same signature. -/
+def FunctionSig.qualifyScopeUserTypes (scope : List Solidity.ContractDecl)
+    (sig : FunctionSig) : FunctionSig :=
+  scope.foldl
+    (fun sig contract =>
+      FunctionSig.qualifyLocalUserTypes contract.name
+        (ContractDecl.localTypeNames contract) sig)
+    sig
+
+def ContractDecl.directFunctionSigsQualifiedScopeTypes (types : TypeContext)
+    (decl : Solidity.ContractDecl) : List FunctionSig :=
+  let scope := ContractDecl.typeScopeOrder types decl
+  (ContractDecl.directFunctionSigs decl).map
+    (FunctionSig.qualifyScopeUserTypes scope)
+
 def CheckEnv.localTypeQualifierContract? (env : CheckEnv)
     (structPath : Path) : Option Name :=
   match structPath.segments with
@@ -3171,23 +3201,21 @@ def StateVarDecl.publicGetterFunctionSig?
 def ContractDecl.directPublicGetterSigs
     (types : TypeContext) (decl : Solidity.ContractDecl) :
     List FunctionSig :=
-  let localTypeNames := ContractDecl.localTypeNames decl
+  let scope := ContractDecl.typeScopeOrder types decl
   decl.items.filterMap
     (fun item =>
       match item with
       | Solidity.ContractItem.stateVar stateVar =>
           match StateVarDecl.publicGetterFunctionSig? types stateVar with
           | some sig =>
-              some
-                (FunctionSig.qualifyLocalUserTypes
-                  decl.name localTypeNames sig)
+              some (FunctionSig.qualifyScopeUserTypes scope sig)
           | none => none
       | _ => none)
 
 def ContractDecl.directExternalFunctionSigs
     (types : TypeContext) (decl : Solidity.ContractDecl) :
     List FunctionSig :=
-  ContractDecl.directFunctionSigsQualifiedLocalTypes decl ++
+  ContractDecl.directFunctionSigsQualifiedScopeTypes types decl ++
     ContractDecl.directPublicGetterSigs types decl
 
 def ContractDecl.directModifierDecls
@@ -3259,19 +3287,19 @@ def ContractDecl.externalFunctionSigsFromOrder (types : TypeContext)
     (order : List Solidity.ContractDecl) : List FunctionSig :=
   ContractDecl.externalFunctionSigsFromOrderFrom types [] order
 
-def ContractDecl.nonPrivateFunctionSigsFromOrderFrom
+def ContractDecl.nonPrivateFunctionSigsFromOrderFrom (types : TypeContext)
     (sigs : List FunctionSig) :
     List Solidity.ContractDecl -> List FunctionSig
   | [] => sigs
   | decl :: rest =>
-      ContractDecl.nonPrivateFunctionSigsFromOrderFrom
+      ContractDecl.nonPrivateFunctionSigsFromOrderFrom types
         (FunctionSigs.addNonPrivateAllIfNewSignature sigs
-          (ContractDecl.directFunctionSigsQualifiedLocalTypes decl))
+          (ContractDecl.directFunctionSigsQualifiedScopeTypes types decl))
         rest
 
-def ContractDecl.nonPrivateFunctionSigsFromOrder
+def ContractDecl.nonPrivateFunctionSigsFromOrder (types : TypeContext)
     (order : List Solidity.ContractDecl) : List FunctionSig :=
-  ContractDecl.nonPrivateFunctionSigsFromOrderFrom [] order
+  ContractDecl.nonPrivateFunctionSigsFromOrderFrom types [] order
 
 def TypeContext.lookupContractExternalFunctionSigs?
     (types : TypeContext) (path : Path) : Option (List FunctionSig) := do
@@ -3302,7 +3330,7 @@ def TypeContext.resolveInternalFunctionValueMember?
   match types.lookupContractDecl? path with
   | some decl =>
       let sigs :=
-        (ContractDecl.directFunctionSigsQualifiedLocalTypes decl).filter
+        (ContractDecl.directFunctionSigsQualifiedScopeTypes types decl).filter
           FunctionSig.nonPrivate
       match FunctionSigs.resolveInternalFunctionValueByName sigs member with
       | Except.ok sig =>
@@ -4696,7 +4724,7 @@ def CheckEnv.resolveExplicitBaseMemberFunctionChecked
     | none => Except.error (TypeError.unknownType path)
   FunctionSigs.resolveChecked env.types
     (FunctionSigs.nonPrivate
-      (ContractDecl.directFunctionSigsQualifiedLocalTypes baseDecl))
+      (ContractDecl.directFunctionSigsQualifiedScopeTypes env.types baseDecl))
     member args
 
 def literalTy? : Solidity.Literal -> Option Ty
@@ -11865,13 +11893,32 @@ def ContractItem.overrideMember? (types : TypeContext)
         contractName localTypeNames origin originKind decl
   | _ => none
 
+/-- Qualify unqualified user types of `tys` through a type scope (see
+    `ContractDecl.typeScopeOrder`). -/
+def Tys.qualifyScopeUserTypes (scope : List Solidity.ContractDecl)
+    (tys : List Ty) : List Ty :=
+  scope.foldl
+    (fun tys contract =>
+      Tys.qualifyLocalUserTypes contract.name
+        (ContractDecl.localTypeNames contract) tys)
+    tys
+
 def ContractDecl.overrideMembers (types : TypeContext)
     (decl : Solidity.ContractDecl) : List OverrideMember :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
-  decl.items.filterMap
+  -- Inherited type names are in `decl`'s scope too (`g(M)` in `I is IA`
+  -- names `IA.M`): qualify through the whole type scope, so the member's key
+  -- matches an implementation written with the same short name in a derived
+  -- contract (qualified the same way) or with the qualified name.
+  let scope := ContractDecl.typeScopeOrder types decl
+  (decl.items.filterMap
     (ContractItem.overrideMember? types decl.name localTypeNames
-      origin decl.kind)
+      origin decl.kind)).map
+    (fun member =>
+      { member with
+        params := Tys.qualifyScopeUserTypes scope member.params
+        returns := Tys.qualifyScopeUserTypes scope member.returns })
 
 /-- A (name, parameter-types, isPrivate) collision key for every function and
 public-state-variable getter declared directly in `decl`. Unlike `overrideMembers`,
@@ -11882,20 +11929,20 @@ def ContractDecl.collisionKeys (types : TypeContext)
     (decl : Solidity.ContractDecl) : List (Name × List Ty × Bool) :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
+  let scope := ContractDecl.typeScopeOrder types decl
   decl.items.filterMap fun item =>
     match item with
     | Solidity.ContractItem.function fn =>
         match fn.kind, fn.name with
         | Solidity.FunctionKind.function, some name =>
             some (name,
-              Tys.qualifyLocalUserTypes decl.name localTypeNames
-                (Parameters.tys fn.params),
+              Tys.qualifyScopeUserTypes scope (Parameters.tys fn.params),
               fn.visibility == some Solidity.Visibility.private_)
         | _, _ => none
     | Solidity.ContractItem.stateVar sv =>
         (StateVarDecl.publicGetterOverrideMember? types decl.name localTypeNames
           origin decl.kind sv).map
-          (fun m => (m.name, m.params, false))
+          (fun m => (m.name, Tys.qualifyScopeUserTypes scope m.params, false))
     | _ => none
 
 /-- solc's `OverrideChecker` requires an explicit `override` specifier (and a
@@ -11944,7 +11991,13 @@ def ContractDecl.ambiguityMembers (types : TypeContext)
     (decl : Solidity.ContractDecl) : List OverrideMember :=
   let origin := TypeContext.pathOfName decl.name
   let localTypeNames := ContractDecl.localTypeNames decl
-  decl.items.filterMap fun item =>
+  -- Same type-scope qualification as `ContractDecl.overrideMembers`.
+  let scope := ContractDecl.typeScopeOrder types decl
+  let qualify := fun (member : OverrideMember) =>
+    { member with
+      params := Tys.qualifyScopeUserTypes scope member.params
+      returns := Tys.qualifyScopeUserTypes scope member.returns }
+  (decl.items.filterMap fun item =>
     match item with
     | Solidity.ContractItem.function fn =>
         (match fn.kind, fn.name, fn.visibility with
@@ -11961,7 +12014,7 @@ def ContractDecl.ambiguityMembers (types : TypeContext)
                decl.kind fn)
     | _ =>
         ContractItem.overrideMember? types decl.name localTypeNames origin
-          decl.kind item
+          decl.kind item).map qualify
 
 /-- solc `OverrideChecker::inheritedFunctions` (OverrideChecker.cpp:925-951):
 for each DIRECT base, the base's own members (including private functions and
@@ -15107,7 +15160,8 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
   let localTypeNames := ContractDecl.localTypeNames contract
   let functionSigs :=
     (FunctionDecls.signatures functions).map
-      (FunctionSig.qualifyLocalUserTypes contract.name localTypeNames)
+      (FunctionSig.qualifyScopeUserTypes
+        (ContractDecl.typeScopeOrder sourceTypes contract))
   FunctionSigs.ensureNoDuplicateSignatures functionSigs
   -- BUG#6: library overloads collide on the library-QUALIFIED signature.
   FunctionSigs.ensureNoDuplicateAbiSignaturesForKind contractTypes
@@ -15219,7 +15273,7 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
     EventSigs.withoutNamesOf (eventSigs ++ inheritedEventSigs)
       sourceEvents
   let inheritedFunctionSigs :=
-    ContractDecl.nonPrivateFunctionSigsFromOrder inheritedContracts
+    ContractDecl.nonPrivateFunctionSigsFromOrder contractTypes inheritedContracts
   let visibleFunctionSigs :=
     FunctionSigs.addNonPrivateAllIfNewSignature
       functionSigs inheritedFunctionSigs
