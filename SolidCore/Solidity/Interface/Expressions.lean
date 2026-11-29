@@ -215,6 +215,35 @@ def Expr.toCoreFixedBytesBitOpWithEnvFuel? (fuel : Nat)
               [Arg.positional inner]
           | Expr.call (Expr.typeName (Ty.fixedBytes castSize))
               [Arg.positional inner] =>
+              -- A conversion of a bit-op subtree of ANOTHER width
+              -- (`bytes4(bytes8(x) << k)`): solc evaluates the subtree at its
+              -- own type, then converts; lowering it at the conversion's
+              -- width would convert first and shift after.
+              match (match Expr.abiTyWithEnv? env inner with
+                | some innerTy =>
+                    match Ty.fixedBytesSize? innerTy with
+                    | some innerSize =>
+                        if innerSize != castSize &&
+                            Expr.isFixedBytesBitOpShape inner then
+                          some innerSize
+                        else
+                          none
+                    | none => none
+                | none => none) with
+              | some innerSize => do
+                  let innerCore ←
+                    Expr.toCoreFixedBytesBitOpWithEnvFuel?
+                      fuel storageNames env innerSize inner
+                  let castCore :=
+                    SolidCore.Solidity.Source.Expr.fixedBytesCast
+                      castSize innerSize innerCore
+                  if castSize == size then
+                    some castCore
+                  else
+                    some
+                      (SolidCore.Solidity.Source.Expr.fixedBytesCast
+                        size castSize castCore)
+              | none =>
               if castSize == size then
                 Expr.toCoreFixedBytesBitOpWithEnvFuel?
                   fuel storageNames env size inner

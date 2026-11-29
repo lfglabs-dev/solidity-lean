@@ -16333,6 +16333,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "fixed-bytes-cast-of-bit-op",
+   "description": "BYTESN CONVERSION OF A BIT OPERATION OF ANOTHER WIDTH: bytes4(bytes8(x) << k) converted first and shifted after, because the bytesN bit-op lowering looked through a conversion to the target width and lowered the inner bytes8 shift at 4 bytes. A conversion whose operand is a shift/bitwise subtree of another bytes width now lowers that subtree at its own width (with its lane cleanup) and converts the result, as solc. Covers narrowing after <<, >>, ~ and &, widening after <<, nested conversions, implicit widening of the converted value to bytes32, and a comparison. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/fixed-bytes-cast-of-bit-op",
+    "match_contract": "FixedBytesCastOfBitOpForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/fixed-bytes-cast-of-bit-op/src/FixedBytesCastOfBitOp.sol",
+    "contract": "CastOfBitOpTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.FixedBytesCastOfBitOp"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "castOfBitOpMatch",
+      "expr": "SolidCore.Solidity.Witness.FixedBytesCastOfBitOp.castOfBitOpMatchOn SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
