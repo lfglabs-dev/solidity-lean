@@ -59,7 +59,10 @@ python3 scripts/lowering_diagnostic.py path/to/File.sol --contract Name \
 ```
 
 It prints `import:`, `typecheck:` and `lowering:` lines and exits 0 only when
-the contract lowers. The search itself is pinned by
+the contract lowers. For a flattened file whose unreachable library code
+holds inline assembly, add `--prune-unreachable` (and `--drop-function NAME`
+for entry points left out of the model); see `docs/entry-point-pruning.md`
+and `tests/test_entry_point_pruning.py`. The search itself is pinned by
 `SolidCore/Witness/LoweringDiagnostic.lean`.
 
 ## Scripted-responder fixture format

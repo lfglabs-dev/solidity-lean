@@ -653,6 +653,216 @@ def apply_assembly_idioms(ast: dict[str, Any]) -> dict[str, Any]:
     return ast
 
 
+# ---------------------------------------------------------------------------
+# Entry-point closure pruning (opt-in: `--prune-unreachable`, `--drop-function`)
+#
+# A flattened source carries every library and base it imports, most of which
+# the selected contract never reaches (proxy helpers, unused library
+# functions, ...). With `--prune-unreachable` the importer keeps only the
+# declarations reachable from the selected contract's entry points; with
+# `--drop-function NAME` (repeatable) the selected contract's public/external
+# functions called NAME are removed first, so code reachable only from them
+# goes too. Nothing is ever rewritten: a declaration is kept verbatim or
+# removed whole, so the kept code is checked exactly as before. See
+# `docs/entry-point-pruning.md`.
+# ---------------------------------------------------------------------------
+
+_CALLABLE_NODE_TYPES = ("FunctionDefinition", "ModifierDefinition")
+
+
+def _index_ast(ast: dict[str, Any]) -> tuple[dict[int, dict[str, Any]], dict[int, int]]:
+    """Declarations by id, and the id of the ContractDefinition enclosing each
+    declaration (absent for file-level declarations)."""
+    by_id: dict[int, dict[str, Any]] = {}
+    owner: dict[int, int] = {}
+
+    def go(item: Any, contract_id: int | None) -> None:
+        if isinstance(item, dict):
+            node_id = item.get("id")
+            if isinstance(node_id, int) and "nodeType" in item:
+                by_id[node_id] = item
+                if contract_id is not None:
+                    owner[node_id] = contract_id
+            if item.get("nodeType") == "ContractDefinition" and isinstance(node_id, int):
+                contract_id = node_id
+            for child in item.values():
+                go(child, contract_id)
+        elif isinstance(item, list):
+            for child in item:
+                go(child, contract_id)
+
+    go(ast, None)
+    return by_id, owner
+
+
+def _referenced_ids(item: Any) -> set[int]:
+    """Every declaration id a node mentions: `referencedDeclaration` (identifiers,
+    member accesses, identifier paths, user-defined type names) and the
+    operator `function` of a user-defined operator."""
+    found: set[int] = set()
+
+    def go(node: Any) -> None:
+        if isinstance(node, dict):
+            ref = node.get("referencedDeclaration")
+            if isinstance(ref, int):
+                found.add(ref)
+            if node.get("nodeType") in ("BinaryOperation", "UnaryOperation"):
+                fn = node.get("function")
+                if isinstance(fn, int):
+                    found.add(fn)
+            for child in node.values():
+                go(child)
+        elif isinstance(node, list):
+            for child in node:
+                go(child)
+
+    go(item)
+    return found
+
+
+def prune_unreachable(ast: dict[str, Any], contract_name: str,
+                      drop_functions: Sequence[str] = (),
+                      why: dict[int, Any] | None = None) -> dict[str, Any]:
+    """Remove (in place) every function and modifier, and every contract,
+    library or interface, that the selected contract cannot reach.
+
+    Roots: the selected contract's linearization `L` — every function of `L`
+    that is public, external, a constructor, receive or fallback (except the
+    public/external functions named in `drop_functions`), every state variable
+    and base-constructor specifier of `L`, and every `using` directive.
+    Closure: any declaration a kept node references; for a kept function or
+    modifier of `L`, every override of it in `L` (virtual dispatch) and every
+    function or modifier it overrides (so `override` still resolves); a
+    referenced declaration keeps the contract that declares it. A kept
+    contract outside `L` that is neither a library nor an interface is kept
+    whole (its own entry points and bases), as are interfaces. Library
+    functions and functions of `L` that are not reached are removed.
+
+    `why`, when given, receives for each kept declaration id the id of the
+    node that first reached it (a debugging aid)."""
+    by_id, owner = _index_ast(ast)
+    contract = find_contract(ast, contract_name)
+    lin = [cid for cid in contract.get("linearizedBaseContracts") or [] if cid in by_id]
+    lin_set = set(lin)
+    drop = set(drop_functions)
+    for name in drop:
+        if not any(node.get("nodeType") == "FunctionDefinition" and node.get("name") == name
+                   and node.get("visibility") in ("public", "external")
+                   for cid in lin for node in by_id[cid].get("nodes", [])):
+            fail(f"--drop-function {name!r}: no public/external function of that name in "
+                 f"the linearization of {contract_name!r}")
+
+    def is_dropped(node: dict[str, Any]) -> bool:
+        return (node.get("nodeType") == "FunctionDefinition" and owner.get(node.get("id")) in lin_set
+                and node.get("name") in drop and node.get("visibility") in ("public", "external"))
+
+    # overrides inside L: base id -> overriding ids (transitive via repeated passes)
+    overriders: dict[int, set[int]] = {}
+    for cid in lin:
+        for node in by_id[cid].get("nodes", []):
+            if node.get("nodeType") in _CALLABLE_NODE_TYPES:
+                for base in (node.get("baseFunctions") or []) + (node.get("baseModifiers") or []):
+                    if isinstance(base, int):
+                        overriders.setdefault(base, set()).add(node["id"])
+
+    kept_decls: set[int] = set()
+    kept_contracts: set[int] = set(lin)
+    whole_contracts: set[int] = set()
+    work: list[Any] = []
+
+    current: list[Any] = [None]
+
+    def keep_decl(decl_id: int) -> None:
+        node = by_id.get(decl_id)
+        if node is None or decl_id in kept_decls or is_dropped(node):
+            return
+        kept_decls.add(decl_id)
+        if why is not None:
+            why[decl_id] = current[0]
+        if node.get("nodeType") == "ContractDefinition":
+            keep_contract(decl_id)
+            return
+        work.append(node)
+        cid = owner.get(decl_id)
+        if cid is not None:
+            keep_contract(cid)
+        if node.get("nodeType") in _CALLABLE_NODE_TYPES:
+            for base in (node.get("baseFunctions") or []) + (node.get("baseModifiers") or []):
+                if isinstance(base, int):
+                    keep_decl(base)
+            for sub in overriders.get(decl_id, ()):
+                keep_decl(sub)
+
+    def keep_contract(cid: int) -> None:
+        node = by_id.get(cid)
+        if node is None or node.get("nodeType") != "ContractDefinition":
+            return
+        new = cid not in kept_contracts
+        kept_contracts.add(cid)
+        whole = cid not in lin_set and node.get("contractKind") != "library"
+        if whole and cid not in whole_contracts:
+            whole_contracts.add(cid)
+            for base in node.get("linearizedBaseContracts") or []:
+                if base != cid:
+                    keep_contract(base)
+                    if by_id.get(base, {}).get("contractKind") != "library":
+                        whole_contracts.add(base)
+                        for item in by_id.get(base, {}).get("nodes", []):
+                            if isinstance(item.get("id"), int):
+                                keep_decl(item["id"])
+            for item in node.get("nodes", []):
+                if isinstance(item.get("id"), int):
+                    keep_decl(item["id"])
+        if new:
+            # Contract-level directives and base specifiers are always kept.
+            for item in node.get("nodes", []):
+                if item.get("nodeType") == "UsingForDirective":
+                    work.append(item)
+            work.extend(node.get("baseContracts") or [])
+
+    for cid in lin:
+        node = by_id[cid]
+        work.extend(node.get("baseContracts") or [])
+        for item in node.get("nodes", []):
+            node_type = item.get("nodeType")
+            if node_type == "FunctionDefinition":
+                if (item.get("visibility") in ("public", "external")
+                        or item.get("kind") in ("constructor", "receive", "fallback")):
+                    keep_decl(item["id"])
+            elif node_type in ("VariableDeclaration", "UsingForDirective"):
+                if isinstance(item.get("id"), int):
+                    keep_decl(item["id"])
+    for item in ast.get("nodes", []):
+        if item.get("nodeType") == "UsingForDirective":
+            work.append(item)
+
+    while work:
+        node = work.pop()
+        current[0] = node.get("id")
+        for ref in _referenced_ids(node):
+            keep_decl(ref)
+
+    def keep_member(item: dict[str, Any], cid: int) -> bool:
+        if item.get("nodeType") not in _CALLABLE_NODE_TYPES:
+            return True
+        if cid in whole_contracts or by_id[cid].get("contractKind") == "interface":
+            return True
+        return item.get("id") in kept_decls
+
+    nodes = []
+    for item in ast.get("nodes", []):
+        node_type = item.get("nodeType")
+        if node_type == "ContractDefinition":
+            if item["id"] not in kept_contracts:
+                continue
+            item["nodes"] = [m for m in item.get("nodes", []) if keep_member(m, item["id"])]
+        elif node_type == "FunctionDefinition" and item.get("id") not in kept_decls:
+            continue
+        nodes.append(item)
+    ast["nodes"] = nodes
+    return ast
+
+
 def guard_no_unsupported_nodes(ast: dict[str, Any]) -> None:
     coverage = frontend_coverage(ast)
     excluded = coverage["excluded"]
@@ -2449,6 +2659,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--body-only", action="store_true")
     parser.add_argument(
+        "--prune-unreachable",
+        action="store_true",
+        help="keep only the declarations reachable from the selected contract's "
+             "entry points (docs/entry-point-pruning.md)",
+    )
+    parser.add_argument(
+        "--drop-function",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="with --prune-unreachable: drop the selected contract's public/external "
+             "functions NAME (repeatable), and code reachable only from them",
+    )
+    parser.add_argument(
         "--audit-coverage",
         action="store_true",
         help="print JSON coverage for solc AST node kinds and child fields instead of Lean",
@@ -2476,6 +2700,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if not isinstance(args.contract, str):
             fail("--contract is required unless --audit-coverage is used")
+        if args.drop_function and not args.prune_unreachable:
+            fail("--drop-function requires --prune-unreachable")
+        if args.prune_unreachable:
+            prune_unreachable(ast, args.contract, args.drop_function)
         print(
             render_module(
                 ast,

@@ -3,7 +3,8 @@
 lowering fails, where.
 
     python3 scripts/lowering_diagnostic.py path/to/File.sol --contract Name \\
-        [--solc ~/.local/share/svm/0.8.35/solc-0.8.35]
+        [--solc ~/.local/share/svm/0.8.35/solc-0.8.35] \\
+        [--prune-unreachable [--drop-function NAME ...]]
 
 The file is imported with `scripts/solc_ast_to_lean_source.py` (exactly as the
 Forge harness and the contest bridge import it) and run through the checked
@@ -62,12 +63,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--solc", default=os.environ.get("SOLC", "solc"))
     parser.add_argument("--lake", default=os.environ.get("LAKE", "lake"))
     parser.add_argument("--timeout", type=int, default=1800)
+    parser.add_argument("--prune-unreachable", action="store_true",
+                        help="passed to the importer (docs/entry-point-pruning.md)")
+    parser.add_argument("--drop-function", action="append", default=[], metavar="NAME",
+                        help="passed to the importer (repeatable)")
     args = parser.parse_args(argv)
+    prune_flags = (["--prune-unreachable"] if args.prune_unreachable else []) + [
+        flag for name in args.drop_function for flag in ("--drop-function", name)]
 
     imported = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "solc_ast_to_lean_source.py"),
          str(args.source.resolve()), "--contract", args.contract,
-         "--solc", args.solc, "--namespace", NAMESPACE],
+         "--solc", args.solc, "--namespace", NAMESPACE, *prune_flags],
         cwd=ROOT, text=True, capture_output=True)
     if imported.returncode != 0:
         print("import: failed: " + imported.stderr.strip())
