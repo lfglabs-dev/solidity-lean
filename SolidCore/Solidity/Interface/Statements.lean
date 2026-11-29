@@ -2670,7 +2670,18 @@ def varDeclCoreWithEnv? (storageNames : List Name)
       Stmt.toCore? storageNames (Stmt.varDecl [binding] (some expr))
   | some name, some ty, _ => do
       let coreTy ← Ty.toCore? ty
-      let initCore ← Expr.structCtorTupleCoreAsWithEnv? storageNames env ty expr
+      let initCore ←
+        match Expr.structCtorTupleCoreAsWithEnv? storageNames env ty expr with
+        | some core => some core
+        | none =>
+            -- A contract-typed local initialised from a value of another
+            -- contract type (`IBase b = derived;`, the derived-to-base
+            -- implicit conversion the typechecker checked against the
+            -- inheritance graph): the value is the same address word, lowered
+            -- as is, exactly as an assignment, argument or return of it is.
+            match ty, Expr.abiTyWithEnv? env expr with
+            | Ty.user _, some (Ty.user _) => Expr.toCore? storageNames expr
+            | _, _ => none
       if binding.location == some DataLocation.memory then
         some
           (SolidCore.Solidity.Source.Stmt.memoryVarDecl

@@ -16189,6 +16189,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "local-base-interface-conversion",
+   "description": "LOCAL OF A BASE INTERFACE TYPE FROM A DERIVED VALUE: IBase b = derived; (implicit derived-to-base contract conversion in a local declaration) did not lower: the declaration coerced its initialiser with Expr.coreAsFromTy?, which has no inheritance information and rejects two different contract types (assignments, arguments and returns of the same value lowered). A contract-typed local initialised from another contract type (accepted by the typechecker against the inheritance graph) now lowers the value as is, the same address word. Covers a derived state variable, a parameter through two inheritance levels, an internal call result, and a conditional of explicit conversions, with external calls through the converted local. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/local-base-interface-conversion",
+    "match_contract": "LocalBaseInterfaceConversionForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/local-base-interface-conversion/src/LocalBaseInterfaceConversion.sol",
+    "contract": "BaseConversionTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LocalBaseInterfaceConversion"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "baseConversionMatch",
+      "expr": "SolidCore.Solidity.Witness.LocalBaseInterfaceConversion.baseConversionMatchOn SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
