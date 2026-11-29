@@ -186,3 +186,4 @@ import SolidCore.Witness.LoweringSelectorScope
 import SolidCore.Witness.LoweringDiagnosticSignature
 import SolidCore.Witness.TryCallInternalArgs
 import SolidCore.Witness.ExternalCallHoistedArgs
+import SolidCore.Witness.ExternalCallDiscardReturns

@@ -6846,6 +6846,13 @@ def Expr.externalCallWithReturnsCore? (storageNames : List Name)
   Expr.externalCallWithReturnsCoreWithKindEnv?
     storageNames [] [] namePrefix returnTys expr successBody
 
+/-- An external call statement whose results are discarded (`v.f(x);`).
+    solc still decodes the declared return values (too-short return data
+    reverts) and, when there are return values, skips the pre-call code-size
+    check exactly as for a used result; so the call is lowered against the
+    callee's DECLARED return types, binding them to unused temps. A callee
+    without declared returns, or whose returns cannot be looked up, keeps the
+    empty list. -/
 def Expr.externalCallDiscardCoreWithKindEnv? (storageNames : List Name)
     (env : TypeEnv) (externalCallKindEnv : ExternalCallKindEnv)
     (expr : Expr)
@@ -6853,7 +6860,10 @@ def Expr.externalCallDiscardCoreWithKindEnv? (storageNames : List Name)
     Option CoreStmt :=
   Expr.externalCallWithReturnsCoreWithKindEnv?
     (argEnvLower := argEnvLower)
-    storageNames env externalCallKindEnv "__ext" [] expr
+    storageNames env externalCallKindEnv "__ext"
+    ((Expr.externalCallDeclaredReturnTysWithKindEnv?
+      storageNames env externalCallKindEnv expr).getD [])
+    expr
     (fun _ => SolidCore.Solidity.Source.Stmt.skip)
 
 def Expr.externalCallDiscardCoreWithTypeEnv? (storageNames : List Name)
