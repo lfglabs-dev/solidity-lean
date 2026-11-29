@@ -6326,6 +6326,30 @@ def Expr.externalCallTargetContractNameWithEnv? (env : TypeEnv)
       pathLast? path
   | _ => none
 
+/-- The single return type of a high-level external call `recv.f(args)` on a
+    receiver of known contract type, read from the external-call entries of
+    the type environment: the candidates are the external functions `f` of
+    that contract with as many parameters as there are arguments, and they
+    must agree on one return type. Used where only the result's TYPE is
+    needed (attaching a `using`-bound function to the call's result). -/
+def Expr.externalCallSingleReturnTyFromEnv? (env : TypeEnv) : Expr -> Option Ty
+  | Expr.call (Expr.member target name) args => do
+      let contractName ← Expr.externalCallTargetContractNameWithEnv? env target
+      let namePrefix :=
+        externalCallKindTypeEnvPrefix ++ contractName ++ ":" ++ name ++ "("
+      let returns :=
+        (TypeEnv.externalCallKindEntries env).filterMap (fun entry =>
+          if entry.fst.startsWith namePrefix then
+            match entry.snd with
+            | Ty.functionWithLocations params _ [ret] _ _ Visibility.external_ =>
+                if params.length == args.length then some ret else none
+            | _ => none
+          else none)
+      match returns with
+      | ret :: rest => if rest.all (· == ret) then some ret else none
+      | [] => none
+  | _ => none
+
 def lowLevelCallReservedMemberName (name : Name) : Bool :=
   name == "call" || name == "staticcall" ||
     name == "delegatecall" || name == "send" ||

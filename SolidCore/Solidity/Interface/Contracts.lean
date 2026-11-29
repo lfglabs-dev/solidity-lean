@@ -574,8 +574,14 @@ def FunctionDecls.libraryHelperFunctionsFor (libraryName : Name)
           | none => tail
       | none => tail
 
+/-- The library functions that are inlined as helpers, with each library's own
+    `using` directives expanded. `externalTypeEnv` (the external-call entries of
+    the type environment) lets a `using` function attach to the result of a
+    high-level external call (`v.preview(x).toUint104()`), whose type is the
+    callee's declared return. -/
 def ContractDecl.libraryHelperFunctions
-    (sourceConstants : ConstantEnv) (contracts : List ContractDecl) :
+    (sourceConstants : ConstantEnv) (contracts : List ContractDecl)
+    (externalTypeEnv : TypeEnv := []) :
     List FunctionDecl :=
   concatMapList
     (fun decl =>
@@ -587,7 +593,8 @@ def ContractDecl.libraryHelperFunctions
         let functions :=
           functions.map
             (FunctionDecl.expandUsingSurface
-              contracts usingFunctionScope usingDecls [] (some decl.name))
+              contracts usingFunctionScope usingDecls externalTypeEnv
+              (some decl.name))
         let constants :=
           StateVars.constantEnv (ContractDecl.directStateVars decl) ++
             sourceConstants
@@ -2401,6 +2408,7 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
       baseNames dispatchOrder
   let libraryHelpers :=
     ContractDecl.libraryHelperFunctions sourceConstantEnv allContracts
+      (TypeEnv.externalCallKindEntries externalCallKindTypeEnv)
   let baseHelpers :=
     ContractDecls.contextualBaseHelpers dispatchOrder sharedConstantTail
       baseNames dispatchOrder
@@ -3043,6 +3051,7 @@ def ContractDecl.constructorFunctionFromOrders?
       baseNames dispatchOrder
   let libraryHelpers :=
     ContractDecl.libraryHelperFunctions sourceConstantEnv allContracts
+      (TypeEnv.externalCallKindEntries externalCallKindTypeEnv)
   let baseHelpers :=
     ContractDecls.contextualBaseHelpers dispatchOrder sharedConstantTail
       baseNames dispatchOrder

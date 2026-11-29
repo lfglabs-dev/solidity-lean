@@ -10357,14 +10357,23 @@ def FunctionDecl.firstParamMatches? (env : TypeEnv)
       some (Ty.matchesShape receiverTy first.ty)
   | [] => some false
 
+/-- The type of the receiver of a `using`-bound member call `recv.f(...)`:
+    the internal-function-aware ABI type, else, for a receiver that is a
+    high-level external call, that call's single declared return type
+    (`v.preview(x).toUint104()`). -/
+def Expr.usingReceiverTy? (functions freeFunctions : List FunctionDecl)
+    (env : TypeEnv) (receiver : Expr) : Option Ty :=
+  match Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions env receiver with
+  | some ty => some ty
+  | none => Expr.externalCallSingleReturnTyFromEnv? env receiver
+
 def FunctionDecl.firstParamMatchesWithInternalFunctions?
     (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
     (receiver : Expr) (decl : FunctionDecl) : Option Bool := do
   match decl.params with
   | first :: _ =>
       let receiverTy ←
-        Expr.abiTyWithInternalFunctionsEnv?
-          functions freeFunctions env receiver
+        Expr.usingReceiverTy? functions freeFunctions env receiver
       -- USING-FOR function usability (Types.cpp `Type::attachedFunctions`):
       -- the receiver need only be IMPLICITLY CONVERTIBLE to the function's
       -- first-parameter type (directional), NOT exact-width. e.g. a `uint8`
@@ -10417,8 +10426,7 @@ def UsingDecl.targetMatchesWithInternalFunctions?
         | Expr.enumFromUInt maxValue _, Ty.enum path _ =>
             some (Ty.enum path maxValue)
         | _, _ =>
-            Expr.abiTyWithInternalFunctionsEnv?
-              functions freeFunctions env receiver
+            Expr.usingReceiverTy? functions freeFunctions env receiver
       some (Ty.matchesShape receiverTy targetTy)
   | none => some true
 

@@ -15815,6 +15815,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "using-for-external-call-result",
+   "description": "USING-FOR FUNCTION ON AN EXTERNAL CALL RESULT: uint104 s = v.preview({assets: x}).toU104(); failed to lower (the using-for receiver typing knew internal-call results but not external ones, so the member call was never rewritten into the library call). The receiver is now typed from the callee's single declared return type in the type environment's external-call entries. Covers a named-argument call on a parameter receiver (passing and reverting cast), a state-variable receiver inside a larger expression, a converted-address receiver with a chained using call, an internal library function with its own using-for-* applied to an inherited interface function's result, and an int256 result. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/using-for-external-call-result",
+    "match_contract": "UsingForExternalCallResultForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-for-external-call-result/src/UsingForExternalCallResult.sol",
+    "contract": "UsingResultTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingForExternalCallResult"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "usingMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingForExternalCallResult.usingMatchOn SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
