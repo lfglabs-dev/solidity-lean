@@ -15747,6 +15747,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "external-call-hoisted-args",
+   "description": "EXTERNAL CALL WITH INTERNAL CALLS IN ITS ARGUMENTS, INSIDE A LARGER EXPRESSION: require(h.check(_who(), x) == TAG, Rejected(address(h))) failed to lower. The ANF hoister moved _who() into a temp but typed the external call with its original arguments, failed, and left the call inline, which the custom-error require lowering cannot express. The rebuilt call is now typed with the prelude's temps in scope and bound to a temp right after its arguments, where solc performs it. Covers positional and named (parameter-order) arguments under a custom-error require (passing and reverting), a comparison whose other operand is an internal call (right-then-left order), an internal call taking the external call's result plus a later internal call, and an if condition. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-hoisted-args",
+    "match_contract": "ExternalCallHoistedArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-hoisted-args/src/ExternalCallHoistedArgs.sol",
+    "contract": "HoistedArgsTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallHoistedArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "hoistMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallHoistedArgs.hoistMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

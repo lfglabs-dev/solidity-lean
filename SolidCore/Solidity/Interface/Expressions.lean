@@ -8350,6 +8350,26 @@ def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
       | _ => acc)
     []
 
+/-- An argument that is a hoist temp of elementary type, as a conversion of
+    the temp to that type (value identity), so env-less argument typing sees
+    its type; any other argument unchanged. -/
+def Arg.anfTypedTemp (tempEnv : TypeEnv) (arg : Arg) : Arg :=
+  let typed := fun (e : Expr) =>
+    match e with
+    | Expr.ident n =>
+        match TypeEnv.lookup? tempEnv n with
+        | some ty =>
+            match ty with
+            | Ty.bool | Ty.address _ | Ty.uint _ | Ty.int _ | Ty.bytesN _
+            | Ty.fixedBytes _ =>
+                Expr.call (Expr.typeName ty) [Arg.positional e]
+            | _ => e
+        | none => e
+    | _ => e
+  match arg with
+  | Arg.positional e => Arg.positional (typed e)
+  | Arg.named n e => Arg.named n (typed e)
+
 /-- Type of a conditional whose branches were hoisted: the surface typer
     cannot type a branch that is an external call (`c ? o.a() : o.b()`), but
     after hoisting each such branch is a temp whose declared type is the
@@ -8604,7 +8624,37 @@ def Expr.anfHoist
                 (some (Expr.call callee' args'))
               (cArgs + 1, apre ++ [decl], Expr.ident t)
           | none =>
-              (cArgs, apre, Expr.call callee' args')
+              -- A high-level external call does not type while its receiver
+              -- or an argument is still an internal call. Once those are
+              -- hoisted, type the rebuilt call with the prelude's temps in
+              -- scope and bind it to a temp right after its arguments, where
+              -- solc performs it (an inline residual would run after every
+              -- later sibling's prelude, and lowerings such as the
+              -- custom-error `require` have no form for it).
+              -- The external-call typer reads argument types without an
+              -- environment, so an elementary temp is passed as a conversion
+              -- to its own declared type (a value identity, the shape
+              -- `Stmt.annotateAbi` gives arguments anyway).
+              let tempEnv := Stmts.anfTempTypeEnv apre
+              let typedCall :=
+                Expr.call callee'
+                  (args'.map (Arg.anfTypedTemp tempEnv))
+              let hoistedTy? :=
+                match callee', apre with
+                | Expr.member _ _, _ :: _ =>
+                    Expr.externalMemberSingleReturnCallTy? storageNames
+                      (tempEnv ++ env) externalCallKindEnv typedCall
+                | _, _ => none
+              match hoistedTy? with
+              | some retTy =>
+                  let t := anfHoistName cArgs
+                  let decl := Stmt.varDecl
+                    [{ name := some t, ty := some (Ty.anfTempTy retTy),
+                       location := Ty.anfHoistLocation? retTy }]
+                    (some typedCall)
+                  (cArgs + 1, apre ++ [decl], Expr.ident t)
+              | none =>
+                  (cArgs, apre, Expr.call callee' args')
       | Expr.callWithOptions callee opts args =>
           -- External call with options (`I(_a()).g{value: _v()}(_x())`):
           -- solc evaluates the receiver, then the option values, then the
