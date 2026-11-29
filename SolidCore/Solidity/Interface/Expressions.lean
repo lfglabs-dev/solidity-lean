@@ -8165,6 +8165,49 @@ def Expr.anfHoistableCallStorageReturn
     | _ => none
   retLocation? == some (some DataLocation.storage)
 
+/-- The contract a high-level external call's RECEIVER names: an explicit
+    conversion `I(x)` or a hoistable internal call returning a contract type
+    (`_oracle()` declared `returns (I)`). -/
+def Expr.anfExternalReceiverContract?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name) :
+    Expr -> Option Name
+  | Expr.call (Expr.typeName (Ty.user path)) [Arg.positional _] => pathLast? path
+  | recv =>
+      (Expr.anfHoistableCallTy? functions freeFunctions env externalCallKindEnv
+        storageNames recv).bind Ty.contractName?
+
+/-- Is `recv.member(...)` a high-level external call (the receiver names a
+    contract/interface that declares an external `member`) whose receiver is
+    not a plain local identifier? Such a receiver is evaluated BEFORE the call
+    options and the arguments (solc evaluates the callee expression first), so
+    the ANF hoists calls inside it first and, when options/arguments have a
+    prelude of their own, captures the receiver value before that prelude.
+    Returns the receiver's contract name. -/
+def Expr.anfExternalReceiver?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (recv : Expr) (member : Name) : Option Name :=
+  let contractName? :=
+    match recv with
+    -- A plain local cannot change while the arguments run; a STATE variable
+    -- receiver can (an argument call may assign it), so it is captured too.
+    | Expr.ident name =>
+        if storageNames.contains name then
+          (TypeEnv.lookup? env name).bind Ty.contractName?
+        else none
+    | _ =>
+        Expr.anfExternalReceiverContract? functions freeFunctions env
+          externalCallKindEnv storageNames recv
+  do
+      let contractName ← contractName?
+      if externalCallKindEnv.any (fun entry =>
+          !entry.isConstructor && entry.contractName == contractName &&
+            entry.functionName == member) then
+        some contractName
+      else
+        none
+
 def anfHoistFuel : Nat := 100000
 
 mutual
@@ -8307,6 +8350,19 @@ def Expr.anfHoist
       | Expr.call callee args =>
           let args := Expr.reorderNamedInternalCallArgs functions freeFunctions
             env callee args
+          -- External call receiver (`I(_a()).g(x)`, `_typed().g(x)`): hoist
+          -- calls inside the receiver first; see `Expr.anfExternalReceiver?`.
+          let (cRecv, recvPre, recvInfo?) :=
+            match callee with
+            | Expr.member recv member =>
+                match Expr.anfExternalReceiver? functions freeFunctions env
+                    externalCallKindEnv storageNames recv member with
+                | some contractName =>
+                    let (c1, p, recv') := rec1 c recv
+                    (c1, p, some (recv', member, contractName))
+                | none => (c, [], none)
+            | _ => (c, [], none)
+          let c := cRecv
           -- solc's legacy codegen evaluates addmod/mulmod arguments from the
           -- modulus back to the first operand. The generic call schedule is
           -- left-to-right, so hoist side-effecting nested calls in the builtin
@@ -8343,6 +8399,26 @@ def Expr.anfHoist
                 else
                   recArgs c args
             | _, _ => recArgs c args
+          -- Rebuild the callee from the hoisted receiver. When the arguments
+          -- have a prelude, bind the receiver value first so it is read
+          -- before the argument calls run (receiver, then arguments).
+          let (cArgs, apre, callee') :=
+            match recvInfo? with
+            | some (recv', member, contractName) =>
+                if apre.isEmpty || (match recv' with
+                    | Expr.ident n => !storageNames.contains n
+                    | _ => false) then
+                  (cArgs, recvPre ++ apre, Expr.member recv' member)
+                else
+                  let r := anfHoistName cArgs
+                  let decl := Stmt.varDecl
+                    [{ name := some r
+                       ty := some (Ty.user { segments := [contractName] })
+                       location := none }]
+                    (some recv')
+                  (cArgs + 1, recvPre ++ [decl] ++ apre,
+                    Expr.member (Expr.ident r) member)
+            | none => (cArgs, apre, callee)
           match Expr.anfHoistableCallTy? functions freeFunctions env
               externalCallKindEnv storageNames (Expr.call callee args) with
           | some retTy =>
@@ -8357,11 +8433,90 @@ def Expr.anfHoist
               let decl := Stmt.varDecl
                 [{ name := some t, ty := some (Ty.anfTempTy retTy),
                    location := location }]
-                (some (Expr.call callee args'))
+                (some (Expr.call callee' args'))
               (cArgs + 1, apre ++ [decl], Expr.ident t)
           | none =>
-              (cArgs, apre, Expr.call callee args')
+              (cArgs, apre, Expr.call callee' args')
       | Expr.callWithOptions callee opts args =>
+          -- External call with options (`I(_a()).g{value: _v()}(_x())`):
+          -- solc evaluates the receiver, then the option values, then the
+          -- arguments. Hoist calls in that order, capturing earlier values
+          -- whenever a later part has a prelude of its own.
+          let recvInfo? :=
+            match callee with
+            | Expr.member recv member =>
+                (Expr.anfExternalReceiver? functions freeFunctions env
+                  externalCallKindEnv storageNames recv member).map
+                  (fun contractName => (recv, member, contractName))
+            | _ => none
+          match recvInfo? with
+          | some (recv, member, contractName) =>
+              let (c0, recvPre, recv') := rec1 c recv
+              let optsHoisted :=
+                opts.foldl
+                  (fun (acc : Nat × List (List Stmt × CallOption)) opt =>
+                    let (counter, done) := acc
+                    match opt with
+                    | CallOption.named n e =>
+                        let (c', p, e') := rec1 counter e
+                        (c', done ++ [(p, CallOption.named n e')]))
+                  (c0, [])
+              let (c1, optEntries) := optsHoisted
+              let (c2, apre, args') := recArgs c1 args
+              let optPre := optEntries.flatMap Prod.fst
+              let opts' := optEntries.map Prod.snd
+              -- Capture each option value whose later options/arguments
+              -- have a prelude (they could change what it reads).
+              let (c3, optCapture, opts'') :=
+                if apre.isEmpty then (c2, [], opts')
+                else
+                  opts'.foldl
+                    (fun (acc : Nat × List Stmt × List CallOption) opt =>
+                      let (counter, pre, done) := acc
+                      match opt with
+                      | CallOption.named n e =>
+                          match e with
+                          | Expr.literal _ | Expr.ident _ =>
+                              (counter, pre, done ++ [opt])
+                          | _ =>
+                              let t := anfHoistName counter
+                              let decl := Stmt.varDecl
+                                [{ name := some t, ty := some (Ty.uint 256)
+                                   location := none }]
+                                (some e)
+                              (counter + 1, pre ++ [decl],
+                                done ++ [CallOption.named n (Expr.ident t)]))
+                    (c2, [], [])
+              let laterPre := optPre ++ apre
+              let (c4, recvBind, recvOut) :=
+                if laterPre.isEmpty || (match recv' with
+                    | Expr.ident n => !storageNames.contains n
+                    | _ => false) then
+                  (c3, [], recv')
+                else
+                  let r := anfHoistName c3
+                  (c3 + 1,
+                    [Stmt.varDecl
+                      [{ name := some r
+                         ty := some (Ty.user { segments := [contractName] })
+                         location := none }]
+                      (some recv')],
+                    Expr.ident r)
+              let prelude := recvPre ++ recvBind ++ optPre ++ optCapture ++ apre
+              let callExpr :=
+                Expr.callWithOptions (Expr.member recvOut member) opts'' args'
+              match Expr.anfHoistableCallTy? functions freeFunctions env
+                  externalCallKindEnv storageNames
+                  (Expr.callWithOptions callee opts args) with
+              | some retTy =>
+                  let t := anfHoistName c4
+                  let decl := Stmt.varDecl
+                    [{ name := some t, ty := some (Ty.anfTempTy retTy),
+                       location := Ty.anfHoistLocation? retTy }]
+                    (some callExpr)
+                  (c4 + 1, prelude ++ [decl], Expr.ident t)
+              | none => (c4, prelude, callExpr)
+          | none =>
           match Expr.anfHoistableCallTy? functions freeFunctions env
               externalCallKindEnv storageNames
               (Expr.callWithOptions callee opts args) with

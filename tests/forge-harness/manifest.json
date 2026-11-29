@@ -15282,6 +15282,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "external-call-receiver-call",
+   "description": "EXTERNAL CALL RECEIVER CONTAINING AN INTERNAL CALL: I(_a()).g(x), _typed().g(x) and the OpenZeppelin AccessManaged._checkCanCall shape IAuthority(authority()).consumeScheduledOp(caller, data) failed to lower (the ANF hoister never descended into a call's callee). Receiver calls are now hoisted first and the receiver (and option values) captured before argument/option preludes, reproducing solc's order receiver, {value:}, arguments; a state-variable receiver is read before an argument call that reassigns it. Covers private/public/typed receiver calls, a guarded call, a reverting callee (Error bubbling), view calls inside larger expressions, the evaluation order (pinned through a trace), and the AccessManaged shape. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-receiver-call",
+    "match_contract": "ExternalCallReceiverCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-receiver-call/src/ExternalCallReceiverCall.sol",
+    "contract": "ReceiverCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallReceiverCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "receiverMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallReceiverCall.receiverMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "orderMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallReceiverCall.orderMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallReceiverCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
