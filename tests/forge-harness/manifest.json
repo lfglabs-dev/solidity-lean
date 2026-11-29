@@ -15951,6 +15951,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "library-struct-name-scope",
+   "description": "SAME STRUCT NAME IN TWO LIBRARIES: inside a library an unqualified struct name must denote that library's own struct, but the file-wide unqualified struct entry (earliest declaration wins) was used, so in the second library `Set` was the FIRST library's `Set`: `set.map[v]` failed to lower, and a field present in both (`data`, a mapping vs a static array) would be laid out as the wrong one. Each contract's items are now resolved with its own linearization's structs first. Covers mapping-field and static-array-field writes and reads in both libraries, duplicate detection, and the packed set's final storage words. Forge pins success and exact returndata bytes per step plus the storage words; the Lean witness replays the same calldata and checks the same slots.",
+   "forge": {
+    "root": "tests/forge-harness/library-struct-name-scope",
+    "match_contract": "LibraryStructNameScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/library-struct-name-scope/src/LibraryStructNameScope.sol",
+    "contract": "StructScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LibraryStructNameScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LibraryStructNameScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LibraryStructNameScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "scopeMatch",
+      "expr": "SolidCore.Solidity.Witness.LibraryStructNameScope.scopeMatchOn SolidCore.Solidity.SolcAstImport.LibraryStructNameScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

@@ -950,9 +950,16 @@ def ContractDecl.inheritedStateVars (contracts : List ContractDecl)
 
 /-- `ContractDecl.resolveStructs` with the contract's inherited state
     variables (drawn from `contracts`, the full hierarchy universe) seeded
-    into the member-rewrite type environment (#197). -/
+    into the member-rewrite type environment (#197). An unqualified struct name is
+    looked up in `decl`'s own linearization first (its own structs, then its
+    bases', most-derived first) and only then in the file-wide environment, as
+    solc resolves names: in a library `B` declaring `struct Set`, `Set` is
+    `B.Set` even when another library `A` declared a `struct Set` earlier in
+    the file (the file-wide unqualified entry), which used to win. -/
 def ContractDecl.resolveStructsInHierarchy (env : StructEnv)
     (contracts : List ContractDecl) (decl : ContractDecl) : ContractDecl :=
+  let scope := (ContractDecl.dispatchOrder? contracts decl).getD [decl]
+  let env := ContractDecl.structEnvFromContractsInScope env scope
   ContractDecl.resolveStructsWithInheritedVars env
     (ContractDecl.inheritedStateVars contracts decl) decl
 

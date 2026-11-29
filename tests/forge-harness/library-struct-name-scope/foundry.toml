@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/library-struct-name-scope/out"
+cache_path = "../../.foundry-suites/library-struct-name-scope/cache"
+evm_version = "cancun"
