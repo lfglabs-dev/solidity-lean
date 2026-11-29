@@ -9769,6 +9769,40 @@ def Stmt.anfHoistTryCall (structEnv : StructEnv)
           (Stmt.resolveStructs structEnv env (Stmt.block (pre' ++ [rebuild call'])))
   | none => rebuild call
 
+/-- Does `e` contain, at any depth (call arguments, operands, branches, tuple
+    components, index bases), a member/index path rooted at a call returning a
+    single storage pointer (`f(a, _m(i).decimals)`)? `fuel` bounds the depth. -/
+def Expr.containsStorageCallRootedPathFuel
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv) :
+    Nat -> Expr -> Bool
+  | 0, _ => false
+  | fuel + 1, e =>
+      let recur := Expr.containsStorageCallRootedPathFuel functions freeFunctions env fuel
+      let argExpr := fun (arg : Arg) =>
+        match arg with
+        | Arg.positional x => x
+        | Arg.named _ x => x
+      Expr.isStorageCallRootedPath functions freeFunctions env e ||
+        match e with
+        | Expr.member base _ => recur base
+        | Expr.index base index => recur base || recur index
+        | Expr.call callee args => recur callee || args.any (fun a => recur (argExpr a))
+        | Expr.callWithOptions callee _ args =>
+            recur callee || args.any (fun a => recur (argExpr a))
+        | Expr.newExpr _ args => args.any (fun a => recur (argExpr a))
+        | Expr.tuple items =>
+            items.any (fun item =>
+              match item with
+              | TupleItem.value x => recur x
+              | TupleItem.hole => false)
+        | Expr.array elems => elems.any recur
+        | Expr.unary _ x => recur x
+        | Expr.binary _ l r => recur l || recur r
+        | Expr.ternary c a b => recur c || recur a || recur b
+        | Expr.enumFromUInt _ x => recur x
+        | Expr.payableConversion x => recur x
+        | _ => false
+
 /-- Body-level ANF preprocessing. Recurses into every child statement, then
     normalizes every top-level expression which contains a hoistable call into
     a `block` of flat statements. Surface lowering success is not a sufficient
@@ -9998,17 +10032,20 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1
           | Stmt.returnValues (some (Expr.tuple items)) =>
-              -- A component that is an access path rooted at a call returning
-              -- a storage pointer (`(f().m[k], f().d.a)`) has no tuple-path
-              -- lowering: the tuple hoister copies the call result into a
-              -- VALUE temp. Bind such calls to storage-pointer temps via the
+              -- A component that is, or contains at any depth (a call
+              -- argument, an operand: `(L.g(x, f().d), ok)`), an access path
+              -- rooted at a call returning a storage pointer (`(f().m[k],
+              -- f().d.a)`) has no tuple-path lowering: the tuple hoister
+              -- copies the call result into a VALUE temp, impossible for a
+              -- struct with a mapping. Bind such calls to storage-pointer temps via the
               -- general ANF (left-to-right, as solc evaluates tuple
               -- components); every other tuple return keeps the dedicated
               -- tuple path unchanged.
               if items.any (fun item =>
                   match item with
                   | TupleItem.value e =>
-                      Expr.isStorageCallRootedPath functions freeFunctions env e
+                      Expr.containsStorageCallRootedPathFuel functions freeFunctions
+                        env 64 e
                   | TupleItem.hole => false) then
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1

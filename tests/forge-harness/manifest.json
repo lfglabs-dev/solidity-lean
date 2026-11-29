@@ -15883,6 +15883,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "tuple-return-storage-call-path",
+   "description": "TUPLE RETURN WHOSE COMPONENT CONTAINS A STORAGE-CALL-ROOTED PATH: return (Calc.ceilDiv(d, 10 ** _market(s, i).decimals), ok); with _market returning a storage struct that holds a mapping failed to lower (only a component that IS such a path was routed through the general ANF; nested in a call argument or an operand, the tuple path copied the struct into a value temp). The check now looks at any depth. Covers a named-argument call inside a library-call argument, an operand plus a sibling component and a read counter (left-to-right tuple order), a mapping read through the returned pointer, and an empty market. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-return-storage-call-path",
+    "match_contract": "TupleReturnStorageCallPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-return-storage-call-path/src/TupleReturnStorageCallPath.sol",
+    "contract": "TuplePathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleReturnStorageCallPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tupleMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleReturnStorageCallPath.tupleMatchOn SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
