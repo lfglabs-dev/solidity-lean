@@ -171,3 +171,4 @@ import SolidCore.Witness.InterfaceScopedTypes
 import SolidCore.Witness.InheritedGetterImplementation
 import SolidCore.Witness.ConstantSelectorPacking
 import SolidCore.Witness.ExternalCallReceiverCall
+import SolidCore.Witness.ConditionalExternalCall

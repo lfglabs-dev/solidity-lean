@@ -15321,6 +15321,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "conditional-external-call",
+   "description": "CONDITIONAL WITH EXTERNAL CALLS IN ITS BRANCHES: c ? q.a() : q.b() failed to lower (the ANF hoister could not type the conditional of two external calls and kept it unhoisted); the tuple form (p, ok) = c ? q.pa() : q.pb() failed because a tuple ASSIGNMENT from an external multi-return call had no lowering at all. The conditional's type now comes from the hoisted branch temps; tuple assignments/declarations from such a conditional are split into if/else; tuple assignment from an external call lowers (call, bind returns, assign targets). Only the taken branch's call is performed (pinned by fail-closed responders and the mock's call counter). Covers return/sum/assignment/declaration/mixed/nested scalar forms, tuple assignment in an internal function, tuple declaration with and without a hole, and a state-changing call in one branch. Forge pins success and exact returndata bytes per step.",
+   "forge": {
+    "root": "tests/forge-harness/conditional-external-call",
+    "match_contract": "ConditionalExternalCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/conditional-external-call/src/ConditionalExternalCall.sol",
+    "contract": "ConditionalCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ConditionalExternalCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ConditionalExternalCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "scalarMatch",
+      "expr": "SolidCore.Solidity.Witness.ConditionalExternalCall.scalarMatchOn SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "tupleMatch",
+      "expr": "SolidCore.Solidity.Witness.ConditionalExternalCall.tupleMatchOn SolidCore.Solidity.SolcAstImport.ConditionalExternalCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

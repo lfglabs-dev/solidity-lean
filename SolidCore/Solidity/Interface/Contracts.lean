@@ -2014,6 +2014,18 @@ def ContractDecl.constructorBodyForDeployment?
         some (params, initStmts, baseArgCore, [bodyCore])
   | _ => none
 
+/-- `Stmt.splitTupleTernaryCalls` over every function and modifier body of a
+    contract (before any inlining, so internal callees are split too). -/
+def ContractDecl.splitTupleTernaryCalls (decl : ContractDecl) : ContractDecl :=
+  { decl with
+    items := decl.items.map (fun item =>
+      match item with
+      | ContractItem.function fn =>
+          ContractItem.function { fn with body := fn.body.map Stmt.splitTupleTernaryCalls }
+      | ContractItem.modifierDecl m =>
+          ContractItem.modifierDecl { m with body := m.body.map Stmt.splitTupleTernaryCalls }
+      | other => other) }
+
 def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
     (sourceUsingDecls : List UsingDecl)
     (sourceFunctions : List FunctionDecl) (sourceEvents : List EventDecl)
@@ -2026,6 +2038,11 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
   let allContracts :=
     appendUniqueContracts allContracts
       (appendUniqueContracts storageOrder dispatchOrder)
+  let allContracts := allContracts.map ContractDecl.splitTupleTernaryCalls
+  let storageOrder := storageOrder.map ContractDecl.splitTupleTernaryCalls
+  let dispatchOrder := dispatchOrder.map ContractDecl.splitTupleTernaryCalls
+  let sourceFunctions :=
+    sourceFunctions.map (fun fn => { fn with body := fn.body.map Stmt.splitTupleTernaryCalls })
   let userEnv :=
     let freeEnv := UserTypeEnv.extendDecls [] sourceUserValueTypes
     ContractDecl.userTypeEnvFromContractsInScope
@@ -2669,6 +2686,11 @@ def ContractDecl.constructorFunctionFromOrders?
   let allContracts :=
     appendUniqueContracts allContracts
       (appendUniqueContracts storageOrder dispatchOrder)
+  let allContracts := allContracts.map ContractDecl.splitTupleTernaryCalls
+  let storageOrder := storageOrder.map ContractDecl.splitTupleTernaryCalls
+  let dispatchOrder := dispatchOrder.map ContractDecl.splitTupleTernaryCalls
+  let sourceFunctions :=
+    sourceFunctions.map (fun fn => { fn with body := fn.body.map Stmt.splitTupleTernaryCalls })
   let userEnv :=
     let freeEnv := UserTypeEnv.extendDecls [] sourceUserValueTypes
     ContractDecl.userTypeEnvFromContractsInScope

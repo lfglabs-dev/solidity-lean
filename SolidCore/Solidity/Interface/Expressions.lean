@@ -5082,6 +5082,81 @@ def Stmt.distributeTernaryCallCalleeFuel : Nat -> Stmt -> Stmt
 def Stmt.distributeTernaryCallCallee (stmt : Stmt) : Stmt :=
   Stmt.distributeTernaryCallCalleeFuel defaultInlineConstantsFuel stmt
 
+/-- A conditional branch that is a function call (not a type conversion). -/
+def Expr.isCallBranch : Expr -> Bool
+  | Expr.call (Expr.typeName _) _ => false
+  | Expr.call _ _ => true
+  | Expr.callWithOptions _ _ _ => true
+  | _ => false
+
+def Expr.mentionsIdent (name : Name) (expr : Expr) : Bool :=
+  ((reprStr expr).splitOn ("Expr.ident \"" ++ name ++ "\"")).length > 1
+
+/-- Split a TUPLE assignment/declaration from a conditional whose branches are
+    calls (`(p, ok) = c ? o.a() : o.b();`) into an `if`/`else` assigning each
+    branch, so only the taken branch's call runs and each branch is an
+    ordinary multi-value call assignment. solc evaluates the condition, then
+    exactly one branch, then assigns the components, so the order is
+    unchanged. A declaration `(uint p, bool ok) = c ? A : B;` becomes
+    zero-initialised declarations followed by the same `if`; it is left alone
+    when a branch or the condition mentions a declared name (the declared
+    names are not yet in scope inside their own initializer). -/
+def Stmts.splitTupleTernaryCallsFuel : Nat -> List Stmt -> List Stmt
+  | 0, stmts => stmts
+  | fuel + 1, stmts =>
+      let goS := fun (stmt : Stmt) =>
+        match Stmts.splitTupleTernaryCallsFuel fuel [stmt] with
+        | [single] => single
+        | many => Stmt.block many
+      let goBlock := fun (stmt : Stmt) =>
+        match stmt with
+        | Stmt.block inner => Stmt.block (Stmts.splitTupleTernaryCallsFuel fuel inner)
+        | other => goS other
+      let goClause : CatchClause -> CatchClause
+        | CatchClause.clause name params body =>
+            CatchClause.clause name params (goBlock body)
+      stmts.flatMap fun stmt =>
+        match stmt with
+        | Stmt.expr (Expr.assign lhs@(Expr.tuple _) AssignOp.assign
+            (Expr.ternary cond a b)) =>
+            if Expr.isCallBranch a && Expr.isCallBranch b then
+              [Stmt.ifElse cond
+                (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign a)])
+                (some (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign b)]))]
+            else [stmt]
+        | Stmt.varDecl bindings (some (Expr.ternary cond a b)) =>
+            let names := bindings.filterMap (fun binding => binding.name)
+            if bindings.length >= 2 && Expr.isCallBranch a && Expr.isCallBranch b &&
+                !names.any (fun n => Expr.mentionsIdent n (Expr.ternary cond a b)) then
+              let decls := (bindings.filter (fun binding => binding.name.isSome)).map
+                (fun binding => Stmt.varDecl [binding] none)
+              let lhs := Expr.tuple (bindings.map (fun binding =>
+                match binding.name with
+                | some n => TupleItem.value (Expr.ident n)
+                | none => TupleItem.hole))
+              decls ++
+                [Stmt.ifElse cond
+                  (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign a)])
+                  (some (Stmt.block [Stmt.expr (Expr.assign lhs AssignOp.assign b)]))]
+            else [stmt]
+        | Stmt.block inner => [Stmt.block (Stmts.splitTupleTernaryCallsFuel fuel inner)]
+        | Stmt.ifElse cond thenBranch elseBranch =>
+            [Stmt.ifElse cond (goBlock thenBranch) (elseBranch.map goBlock)]
+        | Stmt.whileLoop cond body => [Stmt.whileLoop cond (goBlock body)]
+        | Stmt.doWhile body cond => [Stmt.doWhile (goBlock body) cond]
+        | Stmt.forLoop init cond post body =>
+            [Stmt.forLoop init cond post (goBlock body)]
+        | Stmt.tryCatch e clauses => [Stmt.tryCatch e (clauses.map goClause)]
+        | Stmt.tryCatchReturns e params success clauses =>
+            [Stmt.tryCatchReturns e params (goBlock success) (clauses.map goClause)]
+        | Stmt.unchecked body => [Stmt.unchecked (goBlock body)]
+        | _ => [stmt]
+
+def Stmt.splitTupleTernaryCalls (stmt : Stmt) : Stmt :=
+  match Stmts.splitTupleTernaryCallsFuel defaultInlineConstantsFuel [stmt] with
+  | [single] => single
+  | many => Stmt.block many
+
 /-- First-use-order deduplication. -/
 def Names.dedupPreservingOrder (names : List Name) : List Name :=
   (names.foldl
@@ -8208,6 +8283,37 @@ def Expr.anfExternalReceiver?
       else
         none
 
+/-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
+    so a residual that is a hoist temp can be typed. -/
+def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
+  pre.foldl
+    (fun acc stmt =>
+      match stmt with
+      | Stmt.varDecl [binding] _ =>
+          match binding.name, binding.ty with
+          | some n, some ty => (n, ty) :: acc
+          | _, _ => acc
+      | _ => acc)
+    []
+
+/-- Type of a conditional whose branches were hoisted: the surface typer
+    cannot type a branch that is an external call (`c ? o.a() : o.b()`), but
+    after hoisting each such branch is a temp whose declared type is the
+    call's return type. Both branch types known: their common implicit type;
+    one known and the other an untyped number literal: the known one. -/
+def Expr.anfHoistedTernaryTy?
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (apre bpre : List Stmt) (a b : Expr) : Option Ty :=
+  let envA := Stmts.anfTempTypeEnv apre ++ env
+  let envB := Stmts.anfTempTypeEnv bpre ++ env
+  match Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions envA a,
+      Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions envB b with
+  | some aTy, some bTy =>
+      if Expr.isRawNumberLiteralExpression b then some aTy
+      else if Expr.isRawNumberLiteralExpression a then some bTy
+      else Ty.commonImplicit? aTy bTy
+  | _, _ => none
+
 def anfHoistFuel : Nat := 100000
 
 mutual
@@ -8316,8 +8422,14 @@ def Expr.anfHoist
           if apre.isEmpty && bpre.isEmpty then
             (c3, cpre, Expr.ternary cond' a' b')
           else
-            match Expr.abiTyWithInternalFunctionsEnv?
-                functions freeFunctions env e with
+            let ty? :=
+              match Expr.abiTyWithInternalFunctionsEnv?
+                  functions freeFunctions env e with
+              | some ty => some ty
+              | none =>
+                  Expr.anfHoistedTernaryTy? functions freeFunctions env
+                    apre bpre a' b'
+            match ty? with
             | some ty =>
                 let t := anfHoistName c3
                 let decl := Stmt.varDecl

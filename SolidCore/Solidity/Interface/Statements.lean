@@ -3861,6 +3861,37 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
           | none => Stmt.toCore? storageNames (Stmt.expr expr)
       | Stmt.expr
           (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
+            rhs@(Expr.call (Expr.member _ _) _))
+      | Stmt.expr
+          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
+            rhs@(Expr.callWithOptions (Expr.member _ _) _ _)) =>
+          -- TUPLE ASSIGNMENT FROM A HIGH-LEVEL EXTERNAL CALL:
+          -- `(p, ok) = q.pa();` had no lowering (only the declaration form
+          -- `(uint p, bool ok) = q.pa();` did). Perform the call, bind its
+          -- decoded returns, then assign them to the (pure) targets; holes
+          -- discard their component. solc evaluates the RHS call before the
+          -- LHS, and the targets here have no calls of their own. Any other
+          -- member call keeps the previous path.
+          match (do
+              let returnTys ←
+                Expr.externalCallDeclaredReturnTysWithKindEnv?
+                  storageNames env externalCallKindEnv rhs
+              let targets ← TupleItems.toCoreLValueTargets? storageNames lhsItems
+              if targets.length == returnTys.length && 2 <= targets.length then
+                some ()
+              else none
+              Expr.externalCallWithReturnsCoreWithKindEnv?
+                (argEnvLower := Expr.externalCallArgEnvLower storageNames env)
+                storageNames env externalCallKindEnv "__ext_tuple" returnTys rhs
+                (fun bindings =>
+                  SolidCore.Solidity.Source.Stmt.block
+                    (CoreBindingDecls.assignToTargets targets bindings))) with
+          | some coreStmt => some coreStmt
+          | none =>
+              Stmt.toCore? storageNames
+                (Stmt.expr (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
+      | Stmt.expr
+          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
             (Expr.call (Expr.ident name) args)) =>
           let fallback :=
             Stmt.expr
