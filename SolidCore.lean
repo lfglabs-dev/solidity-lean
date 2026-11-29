@@ -190,3 +190,4 @@ import SolidCore.Witness.ExternalCallDiscardReturns
 import SolidCore.Witness.UsingForExternalCallResult
 import SolidCore.Witness.ExternalCallWidenedArgs
 import SolidCore.Witness.TupleReturnStorageCallPath
+import SolidCore.Witness.InternalCallStorageArgCapture

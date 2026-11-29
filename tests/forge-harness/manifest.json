@@ -15917,6 +15917,40 @@
      }
     ]
    }
+  },
+  {
+   "name": "internal-call-storage-arg-capture",
+   "description": "INTERNAL CALL WITH A STORAGE-POINTER ARGUMENT FOLLOWED BY AN INTERNAL-CALL ARGUMENT: _find(set, _count(w)) failed to lower (the ANF argument hoister captured the earlier storage argument into a memory temp, a copy that a struct with a mapping cannot be and that would detach writes for a copyable struct). A state-rooted reference argument is now captured as a storage temp and a bare local reference is left in place. Covers a library set lookup with named arguments, write-through to a state array element, an element indexed by an internal call (order pinned through a trace), a local storage pointer, and a mapping argument. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/internal-call-storage-arg-capture",
+    "match_contract": "InternalCallStorageArgCaptureForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/internal-call-storage-arg-capture/src/InternalCallStorageArgCapture.sol",
+    "contract": "StorageArgTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InternalCallStorageArgCapture"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "storageArgMatch",
+      "expr": "SolidCore.Solidity.Witness.InternalCallStorageArgCapture.storageArgMatchOn SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

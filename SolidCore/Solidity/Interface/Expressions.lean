@@ -8337,6 +8337,13 @@ def Expr.reorderNamedExternalCallArgs
             | none => args
     | _ => args
 
+/-- The identifier a member/index access path is rooted at (`m[k].a` → `m`). -/
+def Expr.anfPathRoot? : Expr -> Option Name
+  | Expr.ident name => some name
+  | Expr.member base _ => Expr.anfPathRoot? base
+  | Expr.index base _ => Expr.anfPathRoot? base
+  | _ => none
+
 /-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
     so a residual that is a hoist temp can be typed. -/
 def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
@@ -8798,10 +8805,33 @@ def Args.anfHoist
         match Expr.abiTyWithInternalFunctionsEnv?
             functions freeFunctions env argExpr with
         | some argTy =>
+            -- A reference argument is a POINTER, not a value: copying it into
+            -- a `memory` temp would pass the callee a copy (and cannot copy a
+            -- struct holding a mapping). A path rooted at a state variable is
+            -- captured as a `storage` temp (the slot is fixed before the later
+            -- argument runs); a bare local reference is left in place, since
+            -- a later call cannot re-point the caller's local.
+            let isReference :=
+              (Ty.anfHoistLocation? argTy).isSome ||
+                (match argTy with
+                 | Ty.mapping _ _ => true
+                 | _ => false)
+            let storageRooted :=
+              match Expr.anfPathRoot? argExpr with
+              | some root => storageNames.contains root
+              | none => false
+            if isReference && !storageRooted &&
+                (match argExpr with
+                 | Expr.ident _ => true
+                 | _ => false) then
+              (c2, p1 ++ p2, arg' :: rest')
+            else
             let t := anfHoistName c2
             let decl := Stmt.varDecl
               [{ name := some t, ty := some (Ty.anfTempTy argTy),
-                 location := Ty.anfHoistLocation? argTy }]
+                 location :=
+                   if isReference && storageRooted then some DataLocation.storage
+                   else Ty.anfHoistLocation? argTy }]
               (some argExpr)
             (c2 + 1, p1 ++ [decl] ++ p2,
               Arg.withExpr (Expr.ident t) arg' :: rest')
