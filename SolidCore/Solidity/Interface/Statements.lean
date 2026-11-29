@@ -9726,6 +9726,83 @@ def Expr.isStorageCallRootedPath
   | Expr.index base _ => Expr.isStorageCallRootOrPath functions freeFunctions env base
   | _ => false
 
+/-- The external call of a `try` after hoisting: either the rebuilt call
+    itself (it has no return value, so the hoister left it in place) or the
+    initializer of the temp the hoister bound it to, which is then dropped
+    from the prelude. Only high-level external calls (`recv.f(...)`,
+    `recv.f{...}(...)`) qualify. -/
+def Stmts.anfSplitTryCall? (pre : List Stmt) (residual : Expr) :
+    Option (List Stmt × Expr) :=
+  let isExternalCall := fun (e : Expr) =>
+    match e with
+    | Expr.call (Expr.member _ _) _ => true
+    | Expr.callWithOptions (Expr.member _ _) _ _ => true
+    | _ => false
+  if isExternalCall residual then
+    some (pre, residual)
+  else
+    match residual, pre.getLast? with
+    | Expr.ident t, some (Stmt.varDecl [binding] (some call)) =>
+        if binding.name == some t && isExternalCall call then
+          some (pre.dropLast, call)
+        else none
+    | _, _ => none
+
+/-- `try recv.f(args)`: solc evaluates the receiver, the call options and the
+    arguments before the call, and a revert while evaluating them is not
+    caught by the `try` (only the call itself is). So internal calls inside
+    them are hoisted, in solc's order, into statements placed before the
+    `try`, which then performs the call on the hoisted values. When nothing is
+    hoisted the statement is rebuilt unchanged. -/
+def Stmt.anfHoistTryCall (structEnv : StructEnv)
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (call : Expr) (rebuild : Expr -> Stmt) : Stmt :=
+  let (_, pre, residual) :=
+    Expr.anfHoist functions freeFunctions env externalCallKindEnv storageNames
+      anfHoistFuel 0 call
+  match Stmts.anfSplitTryCall? pre residual with
+  | some (pre', call') =>
+      if pre'.isEmpty then rebuild call
+      else
+        Stmt.annotateAbi env
+          (Stmt.resolveStructs structEnv env (Stmt.block (pre' ++ [rebuild call'])))
+  | none => rebuild call
+
+/-- Does `e` contain, at any depth (call arguments, operands, branches, tuple
+    components, index bases), a member/index path rooted at a call returning a
+    single storage pointer (`f(a, _m(i).decimals)`)? `fuel` bounds the depth. -/
+def Expr.containsStorageCallRootedPathFuel
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv) :
+    Nat -> Expr -> Bool
+  | 0, _ => false
+  | fuel + 1, e =>
+      let recur := Expr.containsStorageCallRootedPathFuel functions freeFunctions env fuel
+      let argExpr := fun (arg : Arg) =>
+        match arg with
+        | Arg.positional x => x
+        | Arg.named _ x => x
+      Expr.isStorageCallRootedPath functions freeFunctions env e ||
+        match e with
+        | Expr.member base _ => recur base
+        | Expr.index base index => recur base || recur index
+        | Expr.call callee args => recur callee || args.any (fun a => recur (argExpr a))
+        | Expr.callWithOptions callee _ args =>
+            recur callee || args.any (fun a => recur (argExpr a))
+        | Expr.newExpr _ args => args.any (fun a => recur (argExpr a))
+        | Expr.tuple items =>
+            items.any (fun item =>
+              match item with
+              | TupleItem.value x => recur x
+              | TupleItem.hole => false)
+        | Expr.array elems => elems.any recur
+        | Expr.unary _ x => recur x
+        | Expr.binary _ l r => recur l || recur r
+        | Expr.ternary c a b => recur c || recur a || recur b
+        | Expr.enumFromUInt _ x => recur x
+        | Expr.payableConversion x => recur x
+        | _ => false
+
 /-- Body-level ANF preprocessing. Recurses into every child statement, then
     normalizes every top-level expression which contains a hoistable call into
     a `block` of flat statements. Surface lowering success is not a sufficient
@@ -9900,17 +9977,21 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
               Stmt.annotateAbi env (Stmt.resolveStructs structEnv env loop)
         | Stmt.unchecked b => Stmt.unchecked (recur b)
         | Stmt.tryCatch e clauses =>
-            Stmt.tryCatch e
-              (clauses.map (fun cl =>
-                match cl with
-                | CatchClause.clause n ps body =>
-                    CatchClause.clause n ps (recur body)))
+            Stmt.anfHoistTryCall structEnv functions freeFunctions env
+              externalCallKindEnv storageNames e
+              (fun e' => Stmt.tryCatch e'
+                (clauses.map (fun cl =>
+                  match cl with
+                  | CatchClause.clause n ps body =>
+                      CatchClause.clause n ps (recur body))))
         | Stmt.tryCatchReturns e ps s clauses =>
-            Stmt.tryCatchReturns e ps (recur s)
-              (clauses.map (fun cl =>
-                match cl with
-                | CatchClause.clause n ps' body =>
-                    CatchClause.clause n ps' (recur body)))
+            Stmt.anfHoistTryCall structEnv functions freeFunctions env
+              externalCallKindEnv storageNames e
+              (fun e' => Stmt.tryCatchReturns e' ps (recur s)
+                (clauses.map (fun cl =>
+                  match cl with
+                  | CatchClause.clause n ps' body =>
+                      CatchClause.clause n ps' (recur body))))
         | other => other
       -- A generated ANF block is returned unconditionally. Requiring it to pass
       -- a function-entry lowerability probe would reject valid hoists whose
@@ -9951,17 +10032,20 @@ def Stmt.anfPreprocess (structEnv : StructEnv) (internalFuel : Nat)
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1
           | Stmt.returnValues (some (Expr.tuple items)) =>
-              -- A component that is an access path rooted at a call returning
-              -- a storage pointer (`(f().m[k], f().d.a)`) has no tuple-path
-              -- lowering: the tuple hoister copies the call result into a
-              -- VALUE temp. Bind such calls to storage-pointer temps via the
+              -- A component that is, or contains at any depth (a call
+              -- argument, an operand: `(L.g(x, f().d), ok)`), an access path
+              -- rooted at a call returning a storage pointer (`(f().m[k],
+              -- f().d.a)`) has no tuple-path lowering: the tuple hoister
+              -- copies the call result into a VALUE temp, impossible for a
+              -- struct with a mapping. Bind such calls to storage-pointer temps via the
               -- general ANF (left-to-right, as solc evaluates tuple
               -- components); every other tuple return keeps the dedicated
               -- tuple path unchanged.
               if items.any (fun item =>
                   match item with
                   | TupleItem.value e =>
-                      Expr.isStorageCallRootedPath functions freeFunctions env e
+                      Expr.containsStorageCallRootedPathFuel functions freeFunctions
+                        env 64 e
                   | TupleItem.hole => false) then
                 Stmt.anfNormalizeSelf? structEnv functions freeFunctions env
                   externalCallKindEnv storageNames eventIndexedEnv stmt1
@@ -10310,14 +10394,23 @@ def FunctionDecl.firstParamMatches? (env : TypeEnv)
       some (Ty.matchesShape receiverTy first.ty)
   | [] => some false
 
+/-- The type of the receiver of a `using`-bound member call `recv.f(...)`:
+    the internal-function-aware ABI type, else, for a receiver that is a
+    high-level external call, that call's single declared return type
+    (`v.preview(x).toUint104()`). -/
+def Expr.usingReceiverTy? (functions freeFunctions : List FunctionDecl)
+    (env : TypeEnv) (receiver : Expr) : Option Ty :=
+  match Expr.abiTyWithInternalFunctionsEnv? functions freeFunctions env receiver with
+  | some ty => some ty
+  | none => Expr.externalCallSingleReturnTyFromEnv? env receiver
+
 def FunctionDecl.firstParamMatchesWithInternalFunctions?
     (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
     (receiver : Expr) (decl : FunctionDecl) : Option Bool := do
   match decl.params with
   | first :: _ =>
       let receiverTy ←
-        Expr.abiTyWithInternalFunctionsEnv?
-          functions freeFunctions env receiver
+        Expr.usingReceiverTy? functions freeFunctions env receiver
       -- USING-FOR function usability (Types.cpp `Type::attachedFunctions`):
       -- the receiver need only be IMPLICITLY CONVERTIBLE to the function's
       -- first-parameter type (directional), NOT exact-width. e.g. a `uint8`
@@ -10370,8 +10463,7 @@ def UsingDecl.targetMatchesWithInternalFunctions?
         | Expr.enumFromUInt maxValue _, Ty.enum path _ =>
             some (Ty.enum path maxValue)
         | _, _ =>
-            Expr.abiTyWithInternalFunctionsEnv?
-              functions freeFunctions env receiver
+            Expr.usingReceiverTy? functions freeFunctions env receiver
       some (Ty.matchesShape receiverTy targetTy)
   | none => some true
 
@@ -10925,6 +11017,62 @@ def ContractDecls.findStructDeclByName? (contracts : List ContractDecl)
           if structDecl.name == name then some structDecl else none
       | _ => none))
 
+/-- The struct declaration a struct type names, looked up in `scope?` first
+    (an unqualified struct in the signature of a function declared in
+    `scope?`), then by its qualifier, then anywhere in the contract set. -/
+def ContractDecls.findStructDeclForPath? (contracts : List ContractDecl)
+    (scope? : Option Name) (path : Path) : Option StructDecl := do
+  let structName ← pathLast? path
+  let inContract := fun (contractName : Name) => do
+    let decl ← ContractDecl.findByName? contracts contractName
+    decl.items.findSome? (fun item =>
+      match item with
+      | ContractItem.structDecl structDecl =>
+          if structDecl.name == structName then some structDecl else none
+      | _ => none)
+  let qualifier? :=
+    match path.segments with
+    | [contractName, _] => some contractName
+    | _ => none
+  match qualifier?.bind inContract with
+  | some found => some found
+  | none =>
+      match scope?.bind inContract with
+      | some found => some found
+      | none => ContractDecls.findStructDeclByName? contracts structName
+
+/-- `ContractDecls.findStructDeclForPath?`, also returning the contract or
+    library that declares the struct found (the scope its own field types are
+    relative to). -/
+def ContractDecls.findStructDeclWithScope? (contracts : List ContractDecl)
+    (scope? : Option Name) (path : Path) : Option (StructDecl × Name) := do
+  let structName ← pathLast? path
+  let inContract := fun (contractName : Name) => do
+    let decl ← ContractDecl.findByName? contracts contractName
+    let found ← decl.items.findSome? (fun item =>
+      match item with
+      | ContractItem.structDecl structDecl =>
+          if structDecl.name == structName then some structDecl else none
+      | _ => none)
+    some (found, contractName)
+  let qualifier? :=
+    match path.segments with
+    | [contractName, _] => some contractName
+    | _ => none
+  match qualifier?.bind inContract with
+  | some found => some found
+  | none =>
+      match scope?.bind inContract with
+      | some found => some found
+      | none =>
+          contracts.findSome? (fun decl =>
+            decl.items.findSome? (fun item =>
+              match item with
+              | ContractItem.structDecl structDecl =>
+                  if structDecl.name == structName then some (structDecl, decl.name)
+                  else none
+              | _ => none))
+
 /-- The struct declaration of a callee's single STRUCT return. Used to recover
     field ordering so `.field` on a call result lowers to `[fieldIndex]` for
     both memory values and storage references.
@@ -10945,8 +11093,10 @@ def Expr.callSingleStorageStructReturnDecl?
       match fn.returns with
       | [ret] => do
           let path ← Ty.structPath? ret.ty
-          let structName ← pathLast? path
-          ContractDecls.findStructDeclByName? contracts structName
+          -- The return type is written in the library's scope.
+          let (decl, _) ←
+            ContractDecls.findStructDeclWithScope? contracts (some libraryName) path
+          some decl
       | _ => none
   | Expr.call (Expr.ident name) _ => do
       let fn ← freeFunctions.find? (fun fn => fn.name == some name)
@@ -10984,26 +11134,42 @@ def Expr.callSingleReturnDeclTy?
     element, or a mapping value. `resolveStructs` cannot type a call result,
     and `expandUsing` used to rewrite only a member taken DIRECTLY on the call
     (`f().x`), so a member further down the path (`f().m[k].a`) stayed an
-    unresolved `.a` and the whole contract failed to lower. -/
-def Expr.callRootedPathDeclTy?
+    unresolved `.a` and the whole contract failed to lower. This variant
+    also returns the scope (contract or library) the type's unqualified struct
+    names are relative to: a library-qualified root
+    call `L.f()` is typed in `L`, and a field in the scope declaring its struct.
+    Struct names are looked up in that scope first (another library may
+    declare a struct of the same name). -/
+def Expr.callRootedPathDeclTyScoped?
     (contracts : List ContractDecl) (freeFunctions : List FunctionDecl) :
-    Expr -> Option Ty
-  | call@(Expr.call _ _) =>
-      Expr.callSingleReturnDeclTy? contracts freeFunctions call
+    Expr -> Option (Ty × Option Name)
+  | call@(Expr.call (Expr.member (Expr.typeName (Ty.user libraryPath)) _) _) => do
+      let ty ← Expr.callSingleReturnDeclTy? contracts freeFunctions call
+      some (ty, pathLast? libraryPath)
+  | call@(Expr.call _ _) => do
+      let ty ← Expr.callSingleReturnDeclTy? contracts freeFunctions call
+      some (ty, none)
   | Expr.member base member => do
-      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      let (baseTy, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions base
       let path ← Ty.structPath? baseTy
-      let structName ← pathLast? path
-      let decl ← ContractDecls.findStructDeclByName? contracts structName
+      let (decl, declScope) ←
+        ContractDecls.findStructDeclWithScope? contracts scope? path
       let field ← StructDecl.field? decl member
-      some field.ty
+      some (field.ty, some declScope)
   | Expr.index base _ => do
-      let baseTy ← Expr.callRootedPathDeclTy? contracts freeFunctions base
+      let (baseTy, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions base
       match baseTy with
-      | Ty.array elementTy _ => some elementTy
-      | Ty.mapping _ valueTy => some valueTy
+      | Ty.array elementTy _ => some (elementTy, scope?)
+      | Ty.mapping _ valueTy => some (valueTy, scope?)
       | _ => none
   | _ => none
+
+def Expr.callRootedPathDeclTy?
+    (contracts : List ContractDecl) (freeFunctions : List FunctionDecl)
+    (expr : Expr) : Option Ty :=
+  (Expr.callRootedPathDeclTyScoped? contracts freeFunctions expr).map Prod.fst
 
 /-- The struct declaration a call-rooted access path (`f().m[k]`, `f().d`, …,
     see `Expr.callRootedPathDeclTy?`) points at. The bare call itself is left
@@ -11013,34 +11179,11 @@ def Expr.callRootedPathStructDecl?
     Expr -> Option StructDecl
   | Expr.call _ _ => none
   | expr => do
-      let ty ← Expr.callRootedPathDeclTy? contracts freeFunctions expr
+      let (ty, scope?) ←
+        Expr.callRootedPathDeclTyScoped? contracts freeFunctions expr
       let path ← Ty.structPath? ty
-      let structName ← pathLast? path
-      ContractDecls.findStructDeclByName? contracts structName
-
-/-- The struct declaration a struct type names, looked up in `scope?` first
-    (an unqualified struct in the signature of a function declared in
-    `scope?`), then by its qualifier, then anywhere in the contract set. -/
-def ContractDecls.findStructDeclForPath? (contracts : List ContractDecl)
-    (scope? : Option Name) (path : Path) : Option StructDecl := do
-  let structName ← pathLast? path
-  let inContract := fun (contractName : Name) => do
-    let decl ← ContractDecl.findByName? contracts contractName
-    decl.items.findSome? (fun item =>
-      match item with
-      | ContractItem.structDecl structDecl =>
-          if structDecl.name == structName then some structDecl else none
-      | _ => none)
-  let qualifier? :=
-    match path.segments with
-    | [contractName, _] => some contractName
-    | _ => none
-  match qualifier?.bind inContract with
-  | some found => some found
-  | none =>
-      match scope?.bind inContract with
-      | some found => some found
-      | none => ContractDecls.findStructDeclByName? contracts structName
+      let (decl, _) ← ContractDecls.findStructDeclWithScope? contracts scope? path
+      some decl
 
 /-- The declared single return type of a VALUE-returning call that
     `resolveStructs` cannot type, with the contract scope its struct names are
@@ -12131,11 +12274,19 @@ def FunctionDecl.toCore? (storageNames : List Name) (constants : ConstantEnv)
     (internalFnIds : List (Name × Nat) := [])
     (structEnv : StructEnv := [])
     (eventIndexedEnv : EventIndexedEnv := [])
-    (overloadEvents : List EventDecl := []) :
+    (overloadEvents : List EventDecl := [])
+    (scopeSelectorEnv? : Option SelectorEnv := none) :
     Option CoreFunctionDef := do
   let decl := FunctionDecl.inlineConstants constants decl
+  -- `scopeSelectorEnv?`, when given, must be
+  -- `FunctionDecls.selectorEntries (functions ++ freeFunctions)`: the caller
+  -- computes it once for all the functions of a contract instead of hashing
+  -- every signature in scope again for each function (`filterMap` over a cons,
+  -- so the resulting list is the same).
   let selectorEnv :=
-    FunctionDecls.selectorEntries (decl :: functions ++ freeFunctions)
+    match scopeSelectorEnv? with
+    | some scopeEnv => FunctionDecls.selectorEntries [decl] ++ scopeEnv
+    | none => FunctionDecls.selectorEntries (decl :: functions ++ freeFunctions)
   let decl := FunctionDecl.resolveFunctionAddresses selectorEnv decl
   let decl := FunctionDecl.resolveSelectors selectorEnv decl
   let name ← FunctionDecl.coreName? decl

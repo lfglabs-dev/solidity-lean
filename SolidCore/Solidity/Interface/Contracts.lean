@@ -574,20 +574,58 @@ def FunctionDecls.libraryHelperFunctionsFor (libraryName : Name)
           | none => tail
       | none => tail
 
+/-- The inline library functions of `contracts` under their helper names
+    (`libraryHelperNameForIndex`, the names `L.f(...)` calls are rewritten to),
+    signatures only. -/
+def ContractDecls.libraryHelperSignatures (contracts : List ContractDecl) :
+    List FunctionDecl :=
+  concatMapList
+    (fun decl =>
+      if ContractDecl.isLibrary decl then
+        let (out, _) :=
+          (ContractDecl.directOrdinaryFunctions decl).foldl
+            (fun (acc : List FunctionDecl × List Name) fn =>
+              let (out, seen) := acc
+              match fn.name with
+              | some functionName =>
+                  if FunctionDecl.isInlineLibraryFunction fn then
+                    let helperName :=
+                      libraryHelperNameForIndex decl.name functionName
+                        (namesCount functionName seen)
+                    (out ++ [{ fn with name := some helperName, body := none }],
+                      functionName :: seen)
+                  else (out, seen)
+              | none => (out, seen))
+            ([], [])
+        out
+      else [])
+    contracts
+
+/-- The library functions that are inlined as helpers, with each library's own
+    `using` directives expanded. `externalTypeEnv` (the external-call entries of
+    the type environment) lets a `using` function attach to the result of a
+    high-level external call (`v.preview(x).toUint104()`), whose type is the
+    callee's declared return. -/
 def ContractDecl.libraryHelperFunctions
-    (sourceConstants : ConstantEnv) (contracts : List ContractDecl) :
+    (sourceConstants : ConstantEnv) (contracts : List ContractDecl)
+    (externalTypeEnv : TypeEnv := []) :
     List FunctionDecl :=
   concatMapList
     (fun decl =>
       if ContractDecl.isLibrary decl then
         let functions := ContractDecl.directOrdinaryFunctions decl
         let usingDecls := ContractDecl.directUsingDecls decl
+        -- The expansion rewrites a library-qualified call `L.f()` to its
+        -- helper name; the helpers' signatures under those names let the
+        -- `using` receiver typing see through it (`L.get().field.add(x)`).
         let usingFunctionScope :=
-          concatMapList ContractDecl.directOrdinaryFunctions contracts
+          concatMapList ContractDecl.directOrdinaryFunctions contracts ++
+            ContractDecls.libraryHelperSignatures contracts
         let functions :=
           functions.map
             (FunctionDecl.expandUsingSurface
-              contracts usingFunctionScope usingDecls [] (some decl.name))
+              contracts usingFunctionScope usingDecls externalTypeEnv
+              (some decl.name))
         let constants :=
           StateVars.constantEnv (ContractDecl.directStateVars decl) ++
             sourceConstants
@@ -743,39 +781,86 @@ def StructEnv.extendQualifiedDecls (scope : Name)
       StructEnv.extendQualifiedDecls scope
         (StructEnv.extendQualifiedDecl env scope decl) rest
 
+/-- Struct names declared directly in two or more of `contracts`. -/
+def ContractDecls.ambiguousStructNames (contracts : List ContractDecl) : List Name :=
+  let names := concatMapList
+    (fun decl => (ContractDecl.directStructs decl).map StructDecl.name) contracts
+  names.filter (fun n => (names.filter (· == n)).length >= 2)
+
+/-- A field type naming, unqualified, a struct of its own scope whose name is
+    `ambiguous` (also declared elsewhere), qualified by that scope
+    (`Lib.Set`). -/
+def Ty.qualifyScopeStructNames (scope : Name) (names : List Name) : Ty -> Ty
+  | Ty.array element size =>
+      Ty.array (Ty.qualifyScopeStructNames scope names element) size
+  | Ty.mapping key value =>
+      Ty.mapping (Ty.qualifyScopeStructNames scope names key)
+        (Ty.qualifyScopeStructNames scope names value)
+  | Ty.user path =>
+      match path.segments with
+      | [name] =>
+          if names.contains name then Ty.user (qualifiedPath scope name)
+          else Ty.user path
+      | _ => Ty.user path
+  | other => other
+
+/-- The structs declared directly in `decl`. A field type naming, unqualified,
+    one of them whose name is also declared by another contract or library
+    (`ambiguous`) is qualified by `decl` (`struct AddressSet { Set _inner; }`
+    inside a library declaring `Set` becomes `Lib.Set`): unqualified struct
+    entries are file-wide, so the field would otherwise resolve, wherever the
+    outer struct is used, to the other scope's struct. Unambiguous names are
+    left as written. -/
+def ContractDecl.scopedStructs (ambiguous : List Name) (decl : ContractDecl) :
+    List StructDecl :=
+  let structs := ContractDecl.directStructs decl
+  let names := (structs.map StructDecl.name).filter ambiguous.contains
+  if names.isEmpty then structs
+  else
+    structs.map (fun s =>
+      { s with
+        fields := s.fields.map (fun f =>
+          { f with ty := Ty.qualifyScopeStructNames decl.name names f.ty }) })
+
 def StructEnv.extendContractDecls (env : StructEnv)
-    (decl : ContractDecl) : StructEnv :=
+    (decl : ContractDecl) (ambiguous : List Name := []) : StructEnv :=
   StructEnv.extendDecls
     (StructEnv.extendQualifiedDecls decl.name env
-      (ContractDecl.directStructs decl))
+      (ContractDecl.scopedStructs ambiguous decl))
     -- BUG#6: unqualified aliases keep the declaring-scope stamp (see enums).
-    ((ContractDecl.directStructs decl).map (StructDecl.stampScope decl.name))
+    ((ContractDecl.scopedStructs ambiguous decl).map (StructDecl.stampScope decl.name))
 
 def StructEnv.extendContractQualifiedDecls (env : StructEnv)
-    (decl : ContractDecl) : StructEnv :=
+    (decl : ContractDecl) (ambiguous : List Name := []) : StructEnv :=
   StructEnv.extendQualifiedDecls decl.name env
-    (ContractDecl.directStructs decl)
+    (ContractDecl.scopedStructs ambiguous decl)
 
 def ContractDecl.structEnvFromContracts (contracts : List ContractDecl) :
     StructEnv :=
+  let ambiguous := ContractDecls.ambiguousStructNames contracts
   contracts.foldl
     (fun env decl =>
-      StructEnv.extendContractDecls env decl)
+      StructEnv.extendContractDecls env decl ambiguous)
     []
 
+/-- `ambiguous` defaults to the struct names declared twice among `contracts`;
+    a caller passing a sub-list (one linearization) passes the file-wide list. -/
 def ContractDecl.structEnvFromContractsInScope (env : StructEnv)
-    (contracts : List ContractDecl) : StructEnv :=
+    (contracts : List ContractDecl)
+    (ambiguous : List Name := ContractDecls.ambiguousStructNames contracts) :
+    StructEnv :=
   contracts.reverse.foldl
     (fun env decl =>
       StructEnv.extendDecls env
-        ((ContractDecl.directStructs decl).map
+        ((ContractDecl.scopedStructs ambiguous decl).map
           (StructDecl.stampScope decl.name)))
     env
 
 def ContractDecl.structEnvWithQualifiedContracts (env : StructEnv)
     (contracts : List ContractDecl) : StructEnv :=
+  let ambiguous := ContractDecls.ambiguousStructNames contracts
   contracts.foldl
-    (fun env decl => StructEnv.extendContractQualifiedDecls env decl)
+    (fun env decl => StructEnv.extendContractQualifiedDecls env decl ambiguous)
     env
 
 def ModifierInvocation.targetsContract? (contracts : List ContractDecl)
@@ -943,9 +1028,17 @@ def ContractDecl.inheritedStateVars (contracts : List ContractDecl)
 
 /-- `ContractDecl.resolveStructs` with the contract's inherited state
     variables (drawn from `contracts`, the full hierarchy universe) seeded
-    into the member-rewrite type environment (#197). -/
+    into the member-rewrite type environment (#197). An unqualified struct name is
+    looked up in `decl`'s own linearization first (its own structs, then its
+    bases', most-derived first) and only then in the file-wide environment, as
+    solc resolves names: in a library `B` declaring `struct Set`, `Set` is
+    `B.Set` even when another library `A` declared a `struct Set` earlier in
+    the file (the file-wide unqualified entry), which used to win. -/
 def ContractDecl.resolveStructsInHierarchy (env : StructEnv)
     (contracts : List ContractDecl) (decl : ContractDecl) : ContractDecl :=
+  let scope := (ContractDecl.dispatchOrder? contracts decl).getD [decl]
+  let env := ContractDecl.structEnvFromContractsInScope env scope
+    (ContractDecls.ambiguousStructNames contracts)
   ContractDecl.resolveStructsWithInheritedVars env
     (ContractDecl.inheritedStateVars contracts decl) decl
 
@@ -1756,7 +1849,8 @@ def ContractDecl.directCoreFunctions? (storageNames : List Name)
     (internalFnIds : List (Name × Nat))
     (eventIndexedEnv : EventIndexedEnv)
     (overloadEvents : List EventDecl)
-    (decl : ContractDecl) :
+    (decl : ContractDecl)
+    (scopeSelectorEnv? : Option SelectorEnv := none) :
     Option (List CoreFunctionDef) := do
   let getters ←
     filterMapOption (StateVarDecl.toCoreGetterIfPublic? storageNames constants)
@@ -1784,6 +1878,7 @@ def ContractDecl.directCoreFunctions? (storageNames : List Name)
             (structEnv := ContractDecl.structEnvFromContracts contracts)
             (eventIndexedEnv := eventIndexedEnv)
             (overloadEvents := overloadEvents)
+            (scopeSelectorEnv? := scopeSelectorEnv?)
         -- BUG#6: a LIBRARY's dispatch entrypoints answer to the
         -- library-qualified selector (what solc's delegatecall dispatch
         -- hashes), keeping callee dispatch symmetric with the caller-side
@@ -2399,6 +2494,7 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
       baseNames dispatchOrder
   let libraryHelpers :=
     ContractDecl.libraryHelperFunctions sourceConstantEnv allContracts
+      (TypeEnv.externalCallKindEntries externalCallKindTypeEnv)
   let baseHelpers :=
     ContractDecls.contextualBaseHelpers dispatchOrder sharedConstantTail
       baseNames dispatchOrder
@@ -2452,6 +2548,11 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
   -- storage/immutable variable that shadows a same-name file-level constant is
   -- read from storage instead of being constant-folded (and a derived
   -- contract's constant does not leak into a base entrypoint body).
+  -- The selector entries of every function in scope, hashed once here rather
+  -- than once per function lowered (each `toCore?` below gets the same
+  -- `availableFunctions`/`sourceFunctions`).
+  let availableSelectorEnv :=
+    FunctionDecls.selectorEntries (availableFunctions ++ sourceFunctions)
   let functionGroups ←
     mapOption
       (fun decl =>
@@ -2461,7 +2562,8 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
           stateEnv externalCallKindEnv allContracts
           dispatchOrder sourceUsingDecls modifiers availableFunctions
           sourceFunctions eventArgEnv errorArgEnv internalFnIds eventIndexedEnv
-          (contractEvents ++ visibleSourceEvents) decl)
+          (contractEvents ++ visibleSourceEvents) decl
+          (scopeSelectorEnv? := some availableSelectorEnv))
       dispatchOrder
   -- Function-boundary refactor stage 3: value-boundary synthetic helpers
   -- (library `__library_*`, super/base helpers) get selector-less table entries
@@ -2487,6 +2589,7 @@ def ContractDecl.toCoreFromOrders? (allContracts : List ContractDecl)
       (internalFnIds := internalFnIds) (structEnv := structEnv)
       (eventIndexedEnv := eventIndexedEnv)
       (overloadEvents := contractEvents ++ visibleSourceEvents)
+      (scopeSelectorEnv? := some availableSelectorEnv)
   let libraryInternalEntries ←
     filterMapOption
       (fun fn =>
@@ -3034,6 +3137,7 @@ def ContractDecl.constructorFunctionFromOrders?
       baseNames dispatchOrder
   let libraryHelpers :=
     ContractDecl.libraryHelperFunctions sourceConstantEnv allContracts
+      (TypeEnv.externalCallKindEntries externalCallKindTypeEnv)
   let baseHelpers :=
     ContractDecls.contextualBaseHelpers dispatchOrder sharedConstantTail
       baseNames dispatchOrder

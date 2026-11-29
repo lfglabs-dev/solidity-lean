@@ -15713,6 +15713,380 @@
      }
     ]
    }
+  },
+  {
+   "name": "try-call-internal-args",
+   "description": "TRY OVER AN EXTERNAL CALL WITH INTERNAL CALLS IN ITS RECEIVER OR ARGUMENTS: try IFeed(_feed()).push({who: _who(), amount: _amt(v)}) {} catch {} failed to lower (the ANF preprocessing never hoisted a try's call). The receiver, options and arguments are now hoisted before the try, in solc's order; a revert while evaluating them is not caught. Named arguments of a high-level external call are evaluated in the callee's parameter order (inside and outside try), not in written order. Covers named/swapped/positional arguments, a returns clause with Error(string) and bare catch clauses, a caught callee revert, an uncaught argument revert, plain and local-receiver statements with swapped named arguments, and address(this) as an argument. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/try-call-internal-args",
+    "match_contract": "TryCallInternalArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/try-call-internal-args/src/TryCallInternalArgs.sol",
+    "contract": "TryHoistTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TryCallInternalArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TryCallInternalArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TryCallInternalArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tryMatch",
+      "expr": "SolidCore.Solidity.Witness.TryCallInternalArgs.tryMatchOn SolidCore.Solidity.SolcAstImport.TryCallInternalArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "external-call-hoisted-args",
+   "description": "EXTERNAL CALL WITH INTERNAL CALLS IN ITS ARGUMENTS, INSIDE A LARGER EXPRESSION: require(h.check(_who(), x) == TAG, Rejected(address(h))) failed to lower. The ANF hoister moved _who() into a temp but typed the external call with its original arguments, failed, and left the call inline, which the custom-error require lowering cannot express. The rebuilt call is now typed with the prelude's temps in scope and bound to a temp right after its arguments, where solc performs it. Covers positional and named (parameter-order) arguments under a custom-error require (passing and reverting), a comparison whose other operand is an internal call (right-then-left order), an internal call taking the external call's result plus a later internal call, and an if condition. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-hoisted-args",
+    "match_contract": "ExternalCallHoistedArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-hoisted-args/src/ExternalCallHoistedArgs.sol",
+    "contract": "HoistedArgsTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallHoistedArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "hoistMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallHoistedArgs.hoistMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallHoistedArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "external-call-discard-returns",
+   "description": "EXTERNAL CALL STATEMENT DISCARDING DECLARED RETURN VALUES: v.redeem({shares: s, receiver: r, owner: address(this)}); and any v.f(x); whose callee declares returns failed to lower (the discard lowering asked for zero returns and rejected the declared ones). solc still decodes the declared returns (too-short return data reverts) and skips the pre-call code-size check; the call is now lowered against the declared return types bound to unused temps. Covers named arguments with address(this) on an inherited interface function, parameter/state/local/converted-address receivers, a reverting callee, too-short return data, an account without code, and a discarded (uint256, bytes) return followed by a no-return call. Forge pins success and exact returndata bytes per step plus callee-side effects; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-discard-returns",
+    "match_contract": "ExternalCallDiscardReturnsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-discard-returns/src/ExternalCallDiscardReturns.sol",
+    "contract": "DiscardTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallDiscardReturns"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallDiscardReturns"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallDiscardReturns.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "discardMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallDiscardReturns.discardMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallDiscardReturns.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "using-for-external-call-result",
+   "description": "USING-FOR FUNCTION ON AN EXTERNAL CALL RESULT: uint104 s = v.preview({assets: x}).toU104(); failed to lower (the using-for receiver typing knew internal-call results but not external ones, so the member call was never rewritten into the library call). The receiver is now typed from the callee's single declared return type in the type environment's external-call entries. Covers a named-argument call on a parameter receiver (passing and reverting cast), a state-variable receiver inside a larger expression, a converted-address receiver with a chained using call, an internal library function with its own using-for-* applied to an inherited interface function's result, and an int256 result. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under fail-closed scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/using-for-external-call-result",
+    "match_contract": "UsingForExternalCallResultForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-for-external-call-result/src/UsingForExternalCallResult.sol",
+    "contract": "UsingResultTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingForExternalCallResult"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "usingMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingForExternalCallResult.usingMatchOn SolidCore.Solidity.SolcAstImport.UsingForExternalCallResult.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "external-call-widened-args",
+   "description": "EXTERNAL CALL ARGUMENT NARROWER THAN ITS PARAMETER: g.preview(x) with x a uint104 for preview(uint256) matched no declared signature (only exact parameter types were accepted), so the positional form was encoded with the argument types (selector of preview(uint104), sent by CALL instead of STATICCALL to a view callee) and the named and nested forms did not lower. A narrower unsigned/signed/bytesN/address argument is now encoded as the explicit conversion to the parameter type, solc's implicit conversion. Covers positional, named, using-for and internal-call-wrapped uint104 arguments (passing and reverting), int8 arguments for int256/int16, bytes4 for bytes32, and address payable for address. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under fail-closed scripted responders keyed by call kind, callee and calldata.",
+   "forge": {
+    "root": "tests/forge-harness/external-call-widened-args",
+    "match_contract": "ExternalCallWidenedArgsForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/external-call-widened-args/src/ExternalCallWidenedArgs.sol",
+    "contract": "WidenTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ExternalCallWidenedArgs"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "widenMatch",
+      "expr": "SolidCore.Solidity.Witness.ExternalCallWidenedArgs.widenMatchOn SolidCore.Solidity.SolcAstImport.ExternalCallWidenedArgs.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tuple-return-storage-call-path",
+   "description": "TUPLE RETURN WHOSE COMPONENT CONTAINS A STORAGE-CALL-ROOTED PATH: return (Calc.ceilDiv(d, 10 ** _market(s, i).decimals), ok); with _market returning a storage struct that holds a mapping failed to lower (only a component that IS such a path was routed through the general ANF; nested in a call argument or an operand, the tuple path copied the struct into a value temp). The check now looks at any depth. Covers a named-argument call inside a library-call argument, an operand plus a sibling component and a read counter (left-to-right tuple order), a mapping read through the returned pointer, and an empty market. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-return-storage-call-path",
+    "match_contract": "TupleReturnStorageCallPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-return-storage-call-path/src/TupleReturnStorageCallPath.sol",
+    "contract": "TuplePathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleReturnStorageCallPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tupleMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleReturnStorageCallPath.tupleMatchOn SolidCore.Solidity.SolcAstImport.TupleReturnStorageCallPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "internal-call-storage-arg-capture",
+   "description": "INTERNAL CALL WITH A STORAGE-POINTER ARGUMENT FOLLOWED BY AN INTERNAL-CALL ARGUMENT: _find(set, _count(w)) failed to lower (the ANF argument hoister captured the earlier storage argument into a memory temp, a copy that a struct with a mapping cannot be and that would detach writes for a copyable struct). A state-rooted reference argument is now captured as a storage temp and a bare local reference is left in place. Covers a library set lookup with named arguments, write-through to a state array element, an element indexed by an internal call (order pinned through a trace), a local storage pointer, and a mapping argument. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/internal-call-storage-arg-capture",
+    "match_contract": "InternalCallStorageArgCaptureForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/internal-call-storage-arg-capture/src/InternalCallStorageArgCapture.sol",
+    "contract": "StorageArgTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InternalCallStorageArgCapture"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "storageArgMatch",
+      "expr": "SolidCore.Solidity.Witness.InternalCallStorageArgCapture.storageArgMatchOn SolidCore.Solidity.SolcAstImport.InternalCallStorageArgCapture.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "library-struct-name-scope",
+   "description": "SAME STRUCT NAME IN TWO LIBRARIES: inside a library an unqualified struct name must denote that library's own struct, but the file-wide unqualified struct entry (earliest declaration wins) was used, so in the second library `Set` was the FIRST library's `Set`: `set.map[v]` failed to lower, and a field present in both (`data`, a mapping vs a static array) would be laid out as the wrong one. Each contract's items are now resolved with its own linearization's structs first. Covers mapping-field and static-array-field writes and reads in both libraries, duplicate detection, and the packed set's final storage words. Forge pins success and exact returndata bytes per step plus the storage words; the Lean witness replays the same calldata and checks the same slots.",
+   "forge": {
+    "root": "tests/forge-harness/library-struct-name-scope",
+    "match_contract": "LibraryStructNameScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/library-struct-name-scope/src/LibraryStructNameScope.sol",
+    "contract": "StructScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LibraryStructNameScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LibraryStructNameScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LibraryStructNameScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "scopeMatch",
+      "expr": "SolidCore.Solidity.Witness.LibraryStructNameScope.scopeMatchOn SolidCore.Solidity.SolcAstImport.LibraryStructNameScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "library-struct-field-scope",
+   "description": "STRUCT FIELD NAMING A SAME-SCOPE STRUCT SHADOWED FILE-WIDE: struct AddressSet { Set _inner; } in library Members, with another library declaring a different struct Set earlier in the file. Wherever AddressSet was used, its field type Set was resolved with the file-wide (earliest) unqualified entry, so set._inner.positions[a] did not lower. Struct declarations now enter the struct environment with such fields resolved against their own scope's structs, keeping the written path. Covers adds through a third library's storage struct, duplicate detection, array length and element reads through the nested field, and the other library's Set used alongside. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/library-struct-field-scope",
+    "match_contract": "LibraryStructFieldScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/library-struct-field-scope/src/LibraryStructFieldScope.sol",
+    "contract": "FieldScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LibraryStructFieldScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "fieldScopeMatch",
+      "expr": "SolidCore.Solidity.Witness.LibraryStructFieldScope.fieldScopeMatchOn SolidCore.Solidity.SolcAstImport.LibraryStructFieldScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "using-on-library-getter-path",
+   "description": "USING-FOR CALL, INSIDE A LIBRARY, ON A MEMBER OF ANOTHER LIBRARY'S STORAGE-GETTER RESULT: require(Layout.get().members.add(v), AlreadyRegistered(v)); failed to lower. Expanding the library's own using directives first rewrites Layout.get() to its inlined-helper name, which the receiver typing did not know, so .add was never attached. The expansion's function scope now lists the inline library functions under their helper names (signatures only). Covers the custom-error require form (passing and reverting), a returned using call, a using view, and a counter in the same getter's struct. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/using-on-library-getter-path",
+    "match_contract": "UsingOnLibraryGetterPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-on-library-getter-path/src/UsingOnLibraryGetterPath.sol",
+    "contract": "GetterPathTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingOnLibraryGetterPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "getterPathMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingOnLibraryGetterPath.getterPathMatchOn SolidCore.Solidity.SolcAstImport.UsingOnLibraryGetterPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "getter-path-struct-scope",
+   "description": "CALL-ROOTED PATH THROUGH A STRUCT NAME DECLARED IN SEVERAL LIBRARIES: _mark(Store.get().sets[setId].flags, id, bit, on) failed to lower because the call-rooted path walk looked every struct name up file-wide by bare name, so the Set of Store.Main.sets was an earlier library's Set (no flags field). The walk now carries the scope a type is written in (the getter's library, then each struct's declaring scope) and looks struct names up there first. Covers a mapping-of-UDVT argument through the path (set and clear bits), a counter beside it, two set ids, and the other library's Set used alongside. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/getter-path-struct-scope",
+    "match_contract": "GetterPathStructScopeForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/getter-path-struct-scope/src/GetterPathStructScope.sol",
+    "contract": "PathScopeTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.GetterPathStructScope"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.GetterPathStructScope"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.GetterPathStructScope.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "pathScopeMatch",
+      "expr": "SolidCore.Solidity.Witness.GetterPathStructScope.pathScopeMatchOn SolidCore.Solidity.SolcAstImport.GetterPathStructScope.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

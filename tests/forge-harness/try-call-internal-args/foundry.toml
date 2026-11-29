@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/try-call-internal-args/out"
+cache_path = "../../.foundry-suites/try-call-internal-args/cache"
+evm_version = "cancun"

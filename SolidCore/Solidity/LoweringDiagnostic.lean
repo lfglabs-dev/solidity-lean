@@ -15,7 +15,10 @@ Bool` and re-runs it on edited copies of the source unit:
 1. every function/modifier body of the unit is replaced by an empty stub
    (`{}` for a function, `{ _; }` for a modifier). If the stubbed unit still
    fails, the failure lies outside bodies (state variables, inheritance,
-   layout, getters, the environment tables);
+   layout, getters, the environment tables). Functions are then removed
+   whole, in source order from the end: when the unit lowers without them,
+   the first function whose declaration makes it fail is named (its
+   signature, modifier invocations or base-constructor arguments);
 2. otherwise bodies are restored cumulatively in source order; the first body
    whose restoration makes the unit fail is the failing function/modifier
    (cumulative, so a construct that only fails once an internal callee is
@@ -145,6 +148,49 @@ def SourceUnit.withBody (source : SourceUnit) (keep target : Nat)
       if index == target then replacement
       else if index < keep then body else stubBody isModifier)
     source
+
+/-- Keep the body-bearing declarations of index `< keep` (in `bodyUnits`
+    order) with stubbed bodies, and remove the functions of index `≥ keep`
+    altogether (modifiers are kept, stubbed, since kept signatures may invoke
+    them). -/
+def SourceUnit.keepFirstSignatures (source : SourceUnit) (keep : Nat) : SourceUnit :=
+  let keepFn (counter : Nat) (fn : FunctionDecl) : Bool :=
+    fn.body.isNone || counter < keep
+  let bump (counter : Nat) (body : Option Stmt) : Nat :=
+    if body.isSome then counter + 1 else counter
+  let (items, _) :=
+    source.items.foldl
+      (fun (acc : List SourceItem × Nat) item =>
+        let (done, counter) := acc
+        match item with
+        | SourceItem.contract decl =>
+            let (citems, counter) :=
+              decl.items.foldl
+                (fun (cacc : List ContractItem × Nat) citem =>
+                  let (cdone, counter) := cacc
+                  match citem with
+                  | ContractItem.function fn =>
+                      if keepFn counter fn then
+                        (cdone ++ [ContractItem.function
+                          { fn with body := fn.body.map (fun _ => stubBody false) }],
+                          bump counter fn.body)
+                      else (cdone, bump counter fn.body)
+                  | ContractItem.modifierDecl m =>
+                      (cdone ++ [ContractItem.modifierDecl
+                        { m with body := m.body.map (fun _ => stubBody true) }],
+                        bump counter m.body)
+                  | other => (cdone ++ [other], counter))
+                ([], counter)
+            (done ++ [SourceItem.contract { decl with items := citems }], counter)
+        | SourceItem.freeFunction fn =>
+            if keepFn counter fn then
+              (done ++ [SourceItem.freeFunction
+                { fn with body := fn.body.map (fun _ => stubBody false) }],
+                bump counter fn.body)
+            else (done, bump counter fn.body)
+        | other => (done ++ [other], counter))
+      ([], 0)
+  { source with items := items }
 
 /-- Smallest `n ∈ [lo, hi]` with `bad n`, assuming `bad hi` and `bad`
     monotone; `fuel` bounds the halving steps. -/
@@ -278,8 +324,23 @@ def Stmt.locate (ok : Stmt -> Bool) : Nat -> Stmt -> List String × String
 def locateFailure (lowers : SourceUnit -> Bool) (source : SourceUnit) : String :=
   let units := SourceUnit.bodyUnits source
   if !lowers (SourceUnit.restoreFirst source 0) then
-    "outside function and modifier bodies (signatures, state variables, " ++
-      "inheritance, storage layout, getters or contract-level tables)"
+    let outside :=
+      "outside function and modifier bodies (signatures, state variables, " ++
+        "inheritance, storage layout, getters or contract-level tables)"
+    -- Bodies are not to blame. Remove whole functions (all bodies stubbed):
+    -- if the unit lowers without them, the first function whose presence
+    -- makes it fail has a signature that does not lower.
+    let keep := fun n => SourceUnit.keepFirstSignatures source n
+    if !lowers (keep 0) then outside
+    else
+      let k := firstBad (fun n => !lowers (keep n)) (units.length + 1) 1 units.length
+      match units[k - 1]? with
+      | some unit =>
+          if lowers (keep k) then outside
+          else
+            outside ++ ": in " ++ unit.describe ++
+              " (its signature, modifier invocations or base-constructor arguments)"
+      | none => outside
   else if lowers source then
     "not attributable to a single body (the unit lowers when re-run)"
   else

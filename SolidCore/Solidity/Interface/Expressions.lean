@@ -8300,6 +8300,50 @@ def Expr.anfExternalReceiver?
       else
         none
 
+/-- solc evaluates the arguments of a call with named arguments in the
+    callee's PARAMETER order, not in the order they are written (legacy and
+    via-IR codegen both sort them first). For a high-level external call
+    `recv.member({...})` on a receiver of known contract type, rewrite an
+    all-named argument list to positional arguments in parameter order, as the
+    ABI encoding already does (`ExternalCallKindEntry.toAbiCallSource?`), so
+    the hoister runs argument calls in solc's order. Any other argument list is
+    returned unchanged. -/
+def Expr.reorderNamedExternalCallArgs
+    (functions freeFunctions : List FunctionDecl) (env : TypeEnv)
+    (externalCallKindEnv : ExternalCallKindEnv) (storageNames : List Name)
+    (callee : Expr) (args : List Arg) : List Arg :=
+  if Args.allPositional args then
+    args
+  else
+    match callee with
+    | Expr.member recv member =>
+        let contractName? :=
+          match recv with
+          | Expr.ident name => (TypeEnv.lookup? env name).bind Ty.contractName?
+          | _ =>
+              Expr.anfExternalReceiverContract? functions freeFunctions env
+                externalCallKindEnv storageNames recv
+        match contractName? with
+        | none => args
+        | some contractName =>
+            let ordered? :=
+              externalCallKindEnv.findSome? (fun entry =>
+                if !entry.isConstructor && entry.contractName == contractName &&
+                    entry.functionName == member then
+                  ExternalCallKindEntry.namedArgExprs? entry args
+                else none)
+            match ordered? with
+            | some exprs => exprs.map Arg.positional
+            | none => args
+    | _ => args
+
+/-- The identifier a member/index access path is rooted at (`m[k].a` → `m`). -/
+def Expr.anfPathRoot? : Expr -> Option Name
+  | Expr.ident name => some name
+  | Expr.member base _ => Expr.anfPathRoot? base
+  | Expr.index base _ => Expr.anfPathRoot? base
+  | _ => none
+
 /-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
     so a residual that is a hoist temp can be typed. -/
 def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
@@ -8312,6 +8356,26 @@ def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
           | _, _ => acc
       | _ => acc)
     []
+
+/-- An argument that is a hoist temp of elementary type, as a conversion of
+    the temp to that type (value identity), so env-less argument typing sees
+    its type; any other argument unchanged. -/
+def Arg.anfTypedTemp (tempEnv : TypeEnv) (arg : Arg) : Arg :=
+  let typed := fun (e : Expr) =>
+    match e with
+    | Expr.ident n =>
+        match TypeEnv.lookup? tempEnv n with
+        | some ty =>
+            match ty with
+            | Ty.bool | Ty.address _ | Ty.uint _ | Ty.int _ | Ty.bytesN _
+            | Ty.fixedBytes _ =>
+                Expr.call (Expr.typeName ty) [Arg.positional e]
+            | _ => e
+        | none => e
+    | _ => e
+  match arg with
+  | Arg.positional e => Arg.positional (typed e)
+  | Arg.named n e => Arg.named n (typed e)
 
 /-- Type of a conditional whose branches were hoisted: the surface typer
     cannot type a branch that is an external call (`c ? o.a() : o.b()`), but
@@ -8479,6 +8543,8 @@ def Expr.anfHoist
       | Expr.call callee args =>
           let args := Expr.reorderNamedInternalCallArgs functions freeFunctions
             env callee args
+          let args := Expr.reorderNamedExternalCallArgs functions freeFunctions
+            env externalCallKindEnv storageNames callee args
           -- External call receiver (`I(_a()).g(x)`, `_typed().g(x)`): hoist
           -- calls inside the receiver first; see `Expr.anfExternalReceiver?`.
           let (cRecv, recvPre, recvInfo?) :=
@@ -8565,12 +8631,44 @@ def Expr.anfHoist
                 (some (Expr.call callee' args'))
               (cArgs + 1, apre ++ [decl], Expr.ident t)
           | none =>
-              (cArgs, apre, Expr.call callee' args')
+              -- A high-level external call does not type while its receiver
+              -- or an argument is still an internal call. Once those are
+              -- hoisted, type the rebuilt call with the prelude's temps in
+              -- scope and bind it to a temp right after its arguments, where
+              -- solc performs it (an inline residual would run after every
+              -- later sibling's prelude, and lowerings such as the
+              -- custom-error `require` have no form for it).
+              -- The external-call typer reads argument types without an
+              -- environment, so an elementary temp is passed as a conversion
+              -- to its own declared type (a value identity, the shape
+              -- `Stmt.annotateAbi` gives arguments anyway).
+              let tempEnv := Stmts.anfTempTypeEnv apre
+              let typedCall :=
+                Expr.call callee'
+                  (args'.map (Arg.anfTypedTemp tempEnv))
+              let hoistedTy? :=
+                match callee', apre with
+                | Expr.member _ _, _ :: _ =>
+                    Expr.externalMemberSingleReturnCallTy? storageNames
+                      (tempEnv ++ env) externalCallKindEnv typedCall
+                | _, _ => none
+              match hoistedTy? with
+              | some retTy =>
+                  let t := anfHoistName cArgs
+                  let decl := Stmt.varDecl
+                    [{ name := some t, ty := some (Ty.anfTempTy retTy),
+                       location := Ty.anfHoistLocation? retTy }]
+                    (some typedCall)
+                  (cArgs + 1, apre ++ [decl], Expr.ident t)
+              | none =>
+                  (cArgs, apre, Expr.call callee' args')
       | Expr.callWithOptions callee opts args =>
           -- External call with options (`I(_a()).g{value: _v()}(_x())`):
           -- solc evaluates the receiver, then the option values, then the
           -- arguments. Hoist calls in that order, capturing earlier values
           -- whenever a later part has a prelude of its own.
+          let args := Expr.reorderNamedExternalCallArgs functions freeFunctions
+            env externalCallKindEnv storageNames callee args
           let recvInfo? :=
             match callee with
             | Expr.member recv member =>
@@ -8707,10 +8805,33 @@ def Args.anfHoist
         match Expr.abiTyWithInternalFunctionsEnv?
             functions freeFunctions env argExpr with
         | some argTy =>
+            -- A reference argument is a POINTER, not a value: copying it into
+            -- a `memory` temp would pass the callee a copy (and cannot copy a
+            -- struct holding a mapping). A path rooted at a state variable is
+            -- captured as a `storage` temp (the slot is fixed before the later
+            -- argument runs); a bare local reference is left in place, since
+            -- a later call cannot re-point the caller's local.
+            let isReference :=
+              (Ty.anfHoistLocation? argTy).isSome ||
+                (match argTy with
+                 | Ty.mapping _ _ => true
+                 | _ => false)
+            let storageRooted :=
+              match Expr.anfPathRoot? argExpr with
+              | some root => storageNames.contains root
+              | none => false
+            if isReference && !storageRooted &&
+                (match argExpr with
+                 | Expr.ident _ => true
+                 | _ => false) then
+              (c2, p1 ++ p2, arg' :: rest')
+            else
             let t := anfHoistName c2
             let decl := Stmt.varDecl
               [{ name := some t, ty := some (Ty.anfTempTy argTy),
-                 location := Ty.anfHoistLocation? argTy }]
+                 location :=
+                   if isReference && storageRooted then some DataLocation.storage
+                   else Ty.anfHoistLocation? argTy }]
               (some argExpr)
             (c2 + 1, p1 ++ [decl] ++ p2,
               Arg.withExpr (Expr.ident t) arg' :: rest')

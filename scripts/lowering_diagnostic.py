@@ -20,6 +20,13 @@ statement that does not lower, e.g.
 Prints one line per stage (`import`, `typecheck`, `lowering`) and exits 0 when
 the contract lowers, 1 otherwise. Needs a built tree (`lake build
 SolidCore.Solidity.Checked`).
+
+The Lean file runs with the compiled semantics loaded (`--load-dynlib` of the
+`specHuntNative` plugin the witnesses use, brought up to date with `lake build
+specHuntNative` first), so typechecking, lowering and the failure search
+execute as native code instead of in Lean's IR interpreter. `--interpreted`
+skips the plugin; a native run that fails (e.g. a native stack overflow on a
+deeply nested input) is retried interpreted within the same time budget.
 """
 from __future__ import annotations
 
@@ -29,9 +36,11 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = "SolidCore.Solidity.SolcAstImport.LoweringDiagnosticInput"
+PLUGIN = ROOT / ".lake" / "build" / "lib" / "libspecHuntNative.so"
 
 LEAN_TAIL = """
 open SolidCore.Solidity
@@ -55,6 +64,17 @@ def diagnosticProgram := CheckedProgram.fromSource {ns}.importedSourceUnit
 """
 
 
+def native_plugin(lake: str) -> bool:
+    """Bring the native plugin up to date; False (interpreted run) if that fails."""
+    build = subprocess.run([lake, "build", "specHuntNative"], cwd=ROOT, text=True,
+                           capture_output=True)
+    if build.returncode != 0 or not PLUGIN.exists():
+        print("lean: native plugin unavailable, running interpreted\n" +
+              build.stdout[-2000:] + build.stderr[-2000:], file=sys.stderr)
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -67,6 +87,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="passed to the importer (docs/entry-point-pruning.md)")
     parser.add_argument("--drop-function", action="append", default=[], metavar="NAME",
                         help="passed to the importer (repeatable)")
+    parser.add_argument("--interpreted", action="store_true",
+                        help="run in Lean's interpreter, without the native plugin")
     args = parser.parse_args(argv)
     prune_flags = (["--prune-unreachable"] if args.prune_unreachable else []) + [
         flag for name in args.drop_function for flag in ("--drop-function", name)]
@@ -82,11 +104,22 @@ def main(argv: list[str] | None = None) -> int:
     print("import: ok")
     lean = ("import SolidCore.Solidity.Checked\n" + imported.stdout +
             LEAN_TAIL.format(ns=NAMESPACE, contract=args.contract))
+    native = not args.interpreted and native_plugin(args.lake)
+    started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "LoweringDiagnosticInput.lean"
         path.write_text(lean, encoding="utf-8")
-        run = subprocess.run([args.lake, "env", "lean", str(path)], cwd=ROOT,
-                             text=True, capture_output=True, timeout=args.timeout)
+        plain = [args.lake, "env", "lean", str(path)]
+        command = ([args.lake, "env", "lean", "--load-dynlib=" + str(PLUGIN), str(path)]
+                   if native else plain)
+        run = subprocess.run(command, cwd=ROOT, text=True, capture_output=True,
+                             timeout=args.timeout)
+        remaining = args.timeout - (time.monotonic() - started)
+        if native and run.returncode != 0 and remaining >= 1:
+            print("lean: native run failed (exit %d), retrying interpreted" % run.returncode,
+                  file=sys.stderr)
+            run = subprocess.run(plain, cwd=ROOT, text=True, capture_output=True,
+                                 timeout=remaining)
     lines = [line for line in run.stdout.splitlines()
              if line.startswith(("typecheck:", "lowering:"))]
     if run.returncode != 0 or len(lines) != 2:

@@ -6183,6 +6183,21 @@ def ExternalCallKindEntry.namedArgExprs? (entry : ExternalCallKindEntry)
 -- resolution: any literal convertible to two distinct parameter types is
 -- rejected by solc as ambiguous, so a lowered (accepted) call always has a
 -- unique applicable signature.
+-- An argument of a narrower elementary type than the parameter (`uint104`
+-- for `uint256`, `int8` for `int64`, `bytes4` for
+-- `bytes32`, `address payable` for `address`) is implicitly converted to the
+-- parameter type by solc and encoded at that type; the explicit conversion
+-- `paramTy(expr)` has exactly that value. Without this arm such a call did not
+-- match its declared signature and was encoded with the ARGUMENT types
+-- instead: the selector of `preview(uint104)` for `preview(uint256)`, and a
+-- `view` callee reached by CALL rather than STATICCALL.
+def Ty.isElementaryWidenableTo (actual expected : Ty) : Bool :=
+  match actual, expected with
+  | Ty.uint _, Ty.uint _ | Ty.int _, Ty.int _
+  | Ty.bytesN _, Ty.bytesN _ | Ty.address _, Ty.address _ =>
+      Ty.canImplicitlyConvert actual expected
+  | _, _ => false
+
 def Expr.toAbiEncodeArgAgainst? (storageNames : List Name) (paramTy : Ty)
     (expr : Expr) : Option (CoreTy × CoreExpr) :=
   match Expr.abiTy? storageNames expr with
@@ -6190,6 +6205,12 @@ def Expr.toAbiEncodeArgAgainst? (storageNames : List Name) (paramTy : Ty)
       if ty == paramTy then do
         let coreTy ← Ty.toCore? ty
         let coreExpr ← Expr.toCore? storageNames expr
+        some (coreTy, coreExpr)
+      else if Ty.isElementaryWidenableTo ty paramTy then do
+        let coreTy ← Ty.toCore? paramTy
+        let coreExpr ←
+          Expr.toCore? storageNames
+            (Expr.call (Expr.typeName paramTy) [Arg.positional expr])
         some (coreTy, coreExpr)
       else do
         let coreTy ← Ty.toCore? paramTy
@@ -6324,6 +6345,30 @@ def Expr.externalCallTargetContractNameWithEnv? (env : TypeEnv)
       Ty.contractName? ty
   | Expr.call (Expr.typeName (Ty.user path)) [_] =>
       pathLast? path
+  | _ => none
+
+/-- The single return type of a high-level external call `recv.f(args)` on a
+    receiver of known contract type, read from the external-call entries of
+    the type environment: the candidates are the external functions `f` of
+    that contract with as many parameters as there are arguments, and they
+    must agree on one return type. Used where only the result's TYPE is
+    needed (attaching a `using`-bound function to the call's result). -/
+def Expr.externalCallSingleReturnTyFromEnv? (env : TypeEnv) : Expr -> Option Ty
+  | Expr.call (Expr.member target name) args => do
+      let contractName ← Expr.externalCallTargetContractNameWithEnv? env target
+      let namePrefix :=
+        externalCallKindTypeEnvPrefix ++ contractName ++ ":" ++ name ++ "("
+      let returns :=
+        (TypeEnv.externalCallKindEntries env).filterMap (fun entry =>
+          if entry.fst.startsWith namePrefix then
+            match entry.snd with
+            | Ty.functionWithLocations params _ [ret] _ _ Visibility.external_ =>
+                if params.length == args.length then some ret else none
+            | _ => none
+          else none)
+      match returns with
+      | ret :: rest => if rest.all (· == ret) then some ret else none
+      | [] => none
   | _ => none
 
 def lowLevelCallReservedMemberName (name : Name) : Bool :=
@@ -6846,6 +6891,13 @@ def Expr.externalCallWithReturnsCore? (storageNames : List Name)
   Expr.externalCallWithReturnsCoreWithKindEnv?
     storageNames [] [] namePrefix returnTys expr successBody
 
+/-- An external call statement whose results are discarded (`v.f(x);`).
+    solc still decodes the declared return values (too-short return data
+    reverts) and, when there are return values, skips the pre-call code-size
+    check exactly as for a used result; so the call is lowered against the
+    callee's DECLARED return types, binding them to unused temps. A callee
+    without declared returns, or whose returns cannot be looked up, keeps the
+    empty list. -/
 def Expr.externalCallDiscardCoreWithKindEnv? (storageNames : List Name)
     (env : TypeEnv) (externalCallKindEnv : ExternalCallKindEnv)
     (expr : Expr)
@@ -6853,7 +6905,10 @@ def Expr.externalCallDiscardCoreWithKindEnv? (storageNames : List Name)
     Option CoreStmt :=
   Expr.externalCallWithReturnsCoreWithKindEnv?
     (argEnvLower := argEnvLower)
-    storageNames env externalCallKindEnv "__ext" [] expr
+    storageNames env externalCallKindEnv "__ext"
+    ((Expr.externalCallDeclaredReturnTysWithKindEnv?
+      storageNames env externalCallKindEnv expr).getD [])
+    expr
     (fun _ => SolidCore.Solidity.Source.Stmt.skip)
 
 def Expr.externalCallDiscardCoreWithTypeEnv? (storageNames : List Name)

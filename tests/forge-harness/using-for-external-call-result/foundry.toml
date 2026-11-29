@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/using-for-external-call-result/out"
+cache_path = "../../.foundry-suites/using-for-external-call-result/cache"
+evm_version = "cancun"

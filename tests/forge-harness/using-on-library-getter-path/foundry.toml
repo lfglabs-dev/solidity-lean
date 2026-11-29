@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/using-on-library-getter-path/out"
+cache_path = "../../.foundry-suites/using-on-library-getter-path/cache"
+evm_version = "cancun"

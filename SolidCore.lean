@@ -182,3 +182,16 @@ import SolidCore.Witness.EnumerableSetValues
 import SolidCore.Witness.DecimalsTypedHash
 import SolidCore.Witness.AsmTransientSlots
 import SolidCore.Witness.AddressLowLevelCalls
+import SolidCore.Witness.LoweringSelectorScope
+import SolidCore.Witness.LoweringDiagnosticSignature
+import SolidCore.Witness.TryCallInternalArgs
+import SolidCore.Witness.ExternalCallHoistedArgs
+import SolidCore.Witness.ExternalCallDiscardReturns
+import SolidCore.Witness.UsingForExternalCallResult
+import SolidCore.Witness.ExternalCallWidenedArgs
+import SolidCore.Witness.TupleReturnStorageCallPath
+import SolidCore.Witness.InternalCallStorageArgCapture
+import SolidCore.Witness.LibraryStructNameScope
+import SolidCore.Witness.LibraryStructFieldScope
+import SolidCore.Witness.UsingOnLibraryGetterPath
+import SolidCore.Witness.GetterPathStructScope
