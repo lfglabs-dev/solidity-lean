@@ -15204,6 +15204,45 @@
      }
     ]
    }
+  },
+  {
+   "name": "inherited-getter-implementation",
+   "description": "PUBLIC STATE VARIABLE OF AN INTERMEDIATE BASE IMPLEMENTING AN INTERFACE GETTER: the getter overrides the interface function, so a contract deriving from the base sees one declaration per name. The sibling-identifier check counted the overridden function and the inherited variable as two declarations ('inherited identifier already declared'); and a public immutable implementing an interface function made constructor lowering fail (immutables are listed under a tagged runtime name, so the dispatch-ID numbering took the name for a function value). Covers constant, immutable and ordinary variables, with and without override, one and two levels below the interface, the getters, their values inside arithmetic (with Panic 0x11) and a write to the ordinary variable. Forge pins success and exact returndata bytes per step; the Lean witness deploys and replays the same calldata sequence.",
+   "forge": {
+    "root": "tests/forge-harness/inherited-getter-implementation",
+    "match_contract": "InheritedGetterImplementationForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/inherited-getter-implementation/src/InheritedGetterImplementation.sol",
+    "contract": "FeedsTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InheritedGetterImplementation"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "gettersMatch",
+      "expr": "SolidCore.Solidity.Witness.InheritedGetterImplementation.gettersMatchOn SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "usesMatch",
+      "expr": "SolidCore.Solidity.Witness.InheritedGetterImplementation.usesMatchOn SolidCore.Solidity.SolcAstImport.InheritedGetterImplementation.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

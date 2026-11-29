@@ -11625,6 +11625,46 @@ def checkNoInheritedSiblingIdentifierClashes
           "inherited identifier already declared")
       checkNoInheritedSiblingIdentifierClashes funcNames eventNames rest
 
+/-- Names of inherited functions that are IMPLEMENTED by a public state
+    variable of a more-derived base (`interface I { function X() external
+    view returns (uint); } abstract contract B is I { uint public constant X
+    = 5; }`): solc's getter overrides the function, so in a contract deriving
+    from `B` the function is not a second visible declaration named `X`. A name
+    qualifies only when EVERY inherited contract declaring a function of that
+    name is a strict base of some inherited contract declaring the public
+    state variable; the override itself (signature, `override`, mutability) is
+    checked by the override machinery when `B` is checked. -/
+def ContractDecls.getterImplementedFunctionNames
+    (allContracts inheritedContracts : List Solidity.ContractDecl) : List Name :=
+  let strictBases := fun (decl : Solidity.ContractDecl) =>
+    match Solidity.Executable.ContractDecl.dispatchOrder? allContracts decl with
+    | some order => (order.drop 1).map Solidity.ContractDecl.name
+    | none => []
+  let publicStateVarNames := fun (decl : Solidity.ContractDecl) =>
+    decl.items.filterMap
+      (fun item =>
+        match item with
+        | Solidity.ContractItem.stateVar sv =>
+            if sv.visibility == some Solidity.Visibility.public_ then some sv.name
+            else none
+        | _ => none)
+  let functionNames := fun (decl : Solidity.ContractDecl) =>
+    (ContractDecl.directFunctionSigs decl).filterMap
+      (fun sig =>
+        if sig.visibility == some Solidity.Visibility.private_ then none
+        else some sig.name)
+  let getterHolders := fun (name : Name) =>
+    inheritedContracts.filter (fun decl => (publicStateVarNames decl).contains name)
+  let candidates :=
+    inheritedContracts.flatMap publicStateVarNames
+  candidates.filter (fun name =>
+    let declaring :=
+      inheritedContracts.filter (fun decl => (functionNames decl).contains name)
+    !declaring.isEmpty &&
+      declaring.all (fun fnDecl =>
+        (getterHolders name).any (fun holder =>
+          (strictBases holder).contains fnDecl.name)))
+
 structure OverrideMember where
   origin : Path
   originKind : Solidity.ContractKind
@@ -15348,7 +15388,13 @@ def ContractDecl.check (sourceFunctions : List FunctionSig)
   -- may not coincide with an event name. Names come from `ancestorPaths` /
   -- `inheritedContracts` (the C3 linearization, each base once), so a single
   -- declaration reached via multiple diamond paths appears once and is safe.
-  let inheritedClashFuncNames := inheritedFunctionSigs.map (·.name)
+  -- A function implemented by an inherited public state variable (its getter
+  -- overrides it) is not a separate visible declaration.
+  let getterImplementedNames :=
+    ContractDecls.getterImplementedFunctionNames allContracts inheritedContracts
+  let inheritedClashFuncNames :=
+    (inheritedFunctionSigs.map (·.name)).filter
+      (fun name => !getterImplementedNames.contains name)
   let inheritedNonOverloadableNames :=
     inheritedStateVarNames ++ inheritedNonEventTypeNames
   checkNoInheritedSiblingIdentifierClashes
