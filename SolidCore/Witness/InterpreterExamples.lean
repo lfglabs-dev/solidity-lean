@@ -64,16 +64,16 @@ def snapshotWitnessMatches : Bool :=
   match emitted with
   | none => false
   | some world =>
-      match world.accounts.find? (wordToAddress 0xcafe) with
+      match world.accounts.get? (wordToAddress 0xcafe) with
       | none => false
       | some self =>
           u256ToWord self.balance == 77 &&
           u256ToWord self.nonce == 3 &&
-          (self.storage.find? (wordToU256 1)).map u256ToWord == some 42 &&
-          (self.transientStorage.find? (wordToU256 2)).map u256ToWord ==
+          (self.storage.get? (wordToU256 1)).map u256ToWord == some 42 &&
+          (self.transientStorage.get? (wordToU256 2)).map u256ToWord ==
             some 9 &&
           byteArrayToBytes self.codeBytes == [0xfe, 0xed] &&
-          (match world.accounts.find? (wordToAddress 0xd00d) with
+          (match world.accounts.get? (wordToAddress 0xd00d) with
            | some other => u256ToWord other.balance == 55
            | none => false) &&
           world.substate.logSeries.size == 1 &&
