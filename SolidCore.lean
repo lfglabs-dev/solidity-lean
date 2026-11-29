@@ -195,3 +195,13 @@ import SolidCore.Witness.LibraryStructNameScope
 import SolidCore.Witness.LibraryStructFieldScope
 import SolidCore.Witness.UsingOnLibraryGetterPath
 import SolidCore.Witness.GetterPathStructScope
+import SolidCore.Witness.InternalGetterQualifiedStruct
+import SolidCore.Witness.ReturnConditionalTupleCall
+import SolidCore.Witness.TupleAssignNestedCallArg
+import SolidCore.Witness.LocalBaseInterfaceConversion
+import SolidCore.Witness.UsingOverloadCallReceiver
+import SolidCore.Witness.TupleAssignExternalCallReceiver
+import SolidCore.Witness.CalldataAggregateStorageCopy
+import SolidCore.Witness.FixedBytesCastOfBitOp
+import SolidCore.Witness.BytesNConstantTypedUse
+import SolidCore.Witness.StoragePointerCallKeyPath

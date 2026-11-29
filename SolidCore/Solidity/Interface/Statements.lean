@@ -2670,7 +2670,18 @@ def varDeclCoreWithEnv? (storageNames : List Name)
       Stmt.toCore? storageNames (Stmt.varDecl [binding] (some expr))
   | some name, some ty, _ => do
       let coreTy ← Ty.toCore? ty
-      let initCore ← Expr.structCtorTupleCoreAsWithEnv? storageNames env ty expr
+      let initCore ←
+        match Expr.structCtorTupleCoreAsWithEnv? storageNames env ty expr with
+        | some core => some core
+        | none =>
+            -- A contract-typed local initialised from a value of another
+            -- contract type (`IBase b = derived;`, the derived-to-base
+            -- implicit conversion the typechecker checked against the
+            -- inheritance graph): the value is the same address word, lowered
+            -- as is, exactly as an assignment, argument or return of it is.
+            match ty, Expr.abiTyWithEnv? env expr with
+            | Ty.user _, some (Ty.user _) => Expr.toCore? storageNames expr
+            | _, _ => none
       if binding.location == some DataLocation.memory then
         some
           (SolidCore.Solidity.Source.Stmt.memoryVarDecl
@@ -3445,8 +3456,14 @@ def storageVarDeclArgPositionHoistPieces? (internalFuel : Nat)
       match prefixStmts with
       | [] => none
       | _ :: _ => do
+          -- A path rooted at a storage-pointer local (`D storage e =
+          -- p.m[f()];`) re-points the new pointer from that local, as the
+          -- call-free form does; a state-rooted path binds as before.
           let aliasStmt ←
-            storageVarDeclCoreWithEnv? storageNames env binding residual
+            match storageAliasDeclFromRefPathCore?
+                storageRefEnv env storageNames binding residual with
+            | some stmt => some stmt
+            | none => storageVarDeclCoreWithEnv? storageNames env binding residual
           some (prefixStmts ++ [aliasStmt])
 
 /-- Lower one component of an all-storage-pointer tuple declaration as flat
@@ -3928,8 +3945,21 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                     (CoreBindingDecls.assignToTargets targets bindings))) with
           | some coreStmt => some coreStmt
           | none =>
-              Stmt.toCore? storageNames
-                (Stmt.expr (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
+              -- An internal call in the receiver or an argument
+              -- (`(a, b) = L.get(id).f(x);`): hoist it into a temp first, in
+              -- solc's order (receiver, then arguments left to right), then
+              -- lower the residual assignment through this arm.
+              match Stmt.argPositionHoist? internalFuel storageRefEnv env
+                  externalCallKindEnv storageNames modifiers functions
+                  freeFunctions returnTys rhs
+                  (fun e =>
+                    Stmt.expr
+                      (Expr.assign (Expr.tuple lhsItems) AssignOp.assign e)) with
+              | some coreStmt => some coreStmt
+              | none =>
+                  Stmt.toCore? storageNames
+                    (Stmt.expr
+                      (Expr.assign (Expr.tuple lhsItems) AssignOp.assign rhs))
       | Stmt.expr
           (Expr.assign (Expr.tuple lhsItems) AssignOp.assign
             (Expr.call (Expr.ident name) args)) =>
@@ -3944,7 +3974,19 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                   internalFuel storageRefEnv env externalCallKindEnv storageNames
                   modifiers functions freeFunctions name args targets with
               | some coreStmt => some coreStmt
-              | none => Stmt.toCore? storageNames fallback
+              | none =>
+                  -- An argument that is itself an internal call
+                  -- (`(a, b) = f(g(x));`): hoist it into a temp first, in
+                  -- solc's left-to-right argument order, then lower the
+                  -- residual assignment through this arm.
+                  match Stmt.argPositionHoist? internalFuel storageRefEnv env
+                      externalCallKindEnv storageNames modifiers functions
+                      freeFunctions returnTys (Expr.call (Expr.ident name) args)
+                      (fun e =>
+                        Stmt.expr
+                          (Expr.assign (Expr.tuple lhsItems) AssignOp.assign e)) with
+                  | some coreStmt => some coreStmt
+                  | none => Stmt.toCore? storageNames fallback
           | none =>
               -- TUP-IDX (direct-call RHS): an LHS component is indexed by an
               -- internal call — `(m[k()], arr[j()]) = two()`. The pure lvalue
@@ -6027,11 +6069,29 @@ def Stmt.lowerCore? (internalFuel : Nat) (ctx? : Option StmtLoweringCtx)
                   match returnTys with
                   | [] => Stmt.toCore? storageNames fallback
                   | _ :: _ =>
-                      match
-                          returnValuesCoreWithReturnTys? storageNames env
-                            returnTys thenExpr,
-                          returnValuesCoreWithReturnTys? storageNames env
+                      -- A branch that is not a plain value (e.g. a call
+                      -- returning several values, internal or external) is
+                      -- lowered as its own `return branch;` statement: solc
+                      -- evaluates the condition, then only the chosen branch.
+                      let thenCore? :=
+                        match returnValuesCoreWithReturnTys? storageNames env
+                            returnTys thenExpr with
+                        | some core => some core
+                        | none =>
+                            Stmt.toCoreWithInternalCalls? internalFuel
+                              storageRefEnv env externalCallKindEnv storageNames
+                              modifiers functions freeFunctions returnTys
+                              (Stmt.returnValues (some thenExpr))
+                      let elseCore? :=
+                        match returnValuesCoreWithReturnTys? storageNames env
                             returnTys elseExpr with
+                        | some core => some core
+                        | none =>
+                            Stmt.toCoreWithInternalCalls? internalFuel
+                              storageRefEnv env externalCallKindEnv storageNames
+                              modifiers functions freeFunctions returnTys
+                              (Stmt.returnValues (some elseExpr))
+                      match thenCore?, elseCore? with
                       | some thenCore, some elseCore =>
                           FunctionDecl.conditionUseCoreWithInternalCalls?
                             internalFuel storageRefEnv env externalCallKindEnv
@@ -11103,8 +11163,10 @@ def Expr.callSingleStorageStructReturnDecl?
       match fn.returns with
       | [ret] => do
           let path ← Ty.structPath? ret.ty
-          let structName ← pathLast? path
-          ContractDecls.findStructDeclByName? contracts structName
+          -- A qualified return type `L.S` names `L`'s struct (another
+          -- library may declare a struct of the same name).
+          let (decl, _) ← ContractDecls.findStructDeclWithScope? contracts none path
+          some decl
       | _ => none
   | _ => none
 

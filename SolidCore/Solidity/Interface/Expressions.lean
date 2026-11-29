@@ -215,6 +215,35 @@ def Expr.toCoreFixedBytesBitOpWithEnvFuel? (fuel : Nat)
               [Arg.positional inner]
           | Expr.call (Expr.typeName (Ty.fixedBytes castSize))
               [Arg.positional inner] =>
+              -- A conversion of a bit-op subtree of ANOTHER width
+              -- (`bytes4(bytes8(x) << k)`): solc evaluates the subtree at its
+              -- own type, then converts; lowering it at the conversion's
+              -- width would convert first and shift after.
+              match (match Expr.abiTyWithEnv? env inner with
+                | some innerTy =>
+                    match Ty.fixedBytesSize? innerTy with
+                    | some innerSize =>
+                        if innerSize != castSize &&
+                            Expr.isFixedBytesBitOpShape inner then
+                          some innerSize
+                        else
+                          none
+                    | none => none
+                | none => none) with
+              | some innerSize => do
+                  let innerCore ←
+                    Expr.toCoreFixedBytesBitOpWithEnvFuel?
+                      fuel storageNames env innerSize inner
+                  let castCore :=
+                    SolidCore.Solidity.Source.Expr.fixedBytesCast
+                      castSize innerSize innerCore
+                  if castSize == size then
+                    some castCore
+                  else
+                    some
+                      (SolidCore.Solidity.Source.Expr.fixedBytesCast
+                        size castSize castCore)
+              | none =>
               if castSize == size then
                 Expr.toCoreFixedBytesBitOpWithEnvFuel?
                   fuel storageNames env size inner
@@ -8023,6 +8052,20 @@ def Expr.findArgPosInnerCall? (functions : List FunctionDecl)
     | Expr.call callee args =>
         let args := Expr.reorderNamedInternalCallArgs functions [] env callee args
         let normal :=
+          match callee with
+          | Expr.member _ _ =>
+              -- A member call `r(..).f(args)` (an external call on a call
+              -- result): solc evaluates the callee expression, so its
+              -- receiver, before the arguments.
+              match
+                  Expr.findArgPosInnerCall? functions env tmp false fuel callee
+              with
+              | some (c, t, callee') => some (c, t, Expr.call callee' args)
+              | none =>
+                  match Expr.findArgPosInnerCallArgs? functions env tmp fuel args with
+                  | some (c, t, args') => some (c, t, Expr.call callee args')
+                  | none => rootCandidate
+          | _ =>
           match Expr.findArgPosInnerCallArgs? functions env tmp fuel args with
           | some (c, t, args') => some (c, t, Expr.call callee args')
           | none =>

@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/tuple-assign-external-call-receiver/out"
+cache_path = "../../.foundry-suites/tuple-assign-external-call-receiver/cache"
+evm_version = "cancun"

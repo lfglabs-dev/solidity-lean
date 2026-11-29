@@ -1,0 +1,6 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "../../.foundry-suites/fixed-bytes-cast-of-bit-op/out"
+cache_path = "../../.foundry-suites/fixed-bytes-cast-of-bit-op/cache"
+evm_version = "cancun"

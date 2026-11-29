@@ -1370,9 +1370,32 @@ def Runtime.derefMemoryValuesDeep (runtime : Runtime)
     (values : List Value) : Except RevertData (List Value) :=
   runtime.derefMemoryValuesWithFuel (runtime.nextMemory + 1) values
 
+mutual
+
+/-- The number of `abiLazy` wrappers in a value's tree. -/
+def Value.abiLazyCount : Value -> Nat
+  | Value.abiLazy _ value => value.abiLazyCount + 1
+  | Value.fixedArray values => Value.abiLazyCountList values
+  | Value.dynamicArray values => Value.abiLazyCountList values
+  | Value.tuple values => Value.abiLazyCountList values
+  | _ => 0
+
+def Value.abiLazyCountList : List Value -> Nat
+  | [] => 0
+  | value :: rest => value.abiLazyCount + Value.abiLazyCountList rest
+
+end
+
+/-- The fully materialised value a storage write stores. Every memory
+    reference and every `abiLazy` wrapper on a path consumes one unit of
+    `derefMemoryValueWithFuel`'s fuel, so the budget covers both: a calldata
+    aggregate (`s = calldataStruct;`, `arr = calldataArray;`) is wrapped in
+    `abiLazy` validators and, with no memory allocated, ran out of fuel
+    (`typeMismatch`, i.e. `Panic(0)`) where solc copies it. -/
 def Runtime.storageMaterializedValue (runtime : Runtime)
     (value : Value) : Except RevertData Value :=
-  runtime.derefMemoryValueDeep value
+  runtime.derefMemoryValueWithFuel
+    (runtime.nextMemory + 1 + value.abiLazyCount) value
 
 mutual
 

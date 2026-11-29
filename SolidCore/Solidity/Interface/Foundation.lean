@@ -203,6 +203,16 @@ def Expr.constantUse (ty : Ty) (replacement : Expr) : Expr :=
   | Ty.uint _ | Ty.int _ =>
       let typed := Expr.call (Expr.typeName ty) [Arg.positional replacement]
       Expr.ternary (Expr.literal (Literal.bool true)) typed typed
+  -- A `bytesN` constant initialised by a number literal
+  -- (`bytes4 constant K = 0xaabbccdd`) keeps its declared type too: the bare
+  -- literal is an untyped number, so `K << k`, `K == x`, `bytes8(K)` or an
+  -- implicit widening of `K` would act on a right-aligned number instead of
+  -- the left-aligned bytes value.
+  | Ty.bytesN _ | Ty.fixedBytes _ =>
+      match replacement with
+      | Expr.literal (Literal.number _) =>
+          Expr.call (Expr.typeName ty) [Arg.positional replacement]
+      | _ => replacement
   | _ => replacement
 
 /-- Synthetic `ConstantEnv` key for a constant read through a type name

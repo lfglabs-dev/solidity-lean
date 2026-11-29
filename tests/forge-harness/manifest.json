@@ -16087,6 +16087,354 @@
      }
     ]
    }
+  },
+  {
+   "name": "internal-getter-qualified-struct",
+   "description": "UNQUALIFIED LIBRARY GETTER RETURNING A QUALIFIED STRUCT NAMED IN SEVERAL LIBRARIES: require(IdList.add({s: _entry({id: id}).members, v: v}), Duplicate(v)) inside a library, with _entry private and returning Store.Set storage, failed to lower because the unqualified-call case of Expr.callSingleStorageStructReturnDecl? looked the struct up by its bare name file-wide and found an earlier library's Set (no members field). The lookup now honours the qualifier (ContractDecls.findStructDeclWithScope?). Covers a named-argument library call through the getter inside require with a custom error (success and duplicate revert), a counter and a nested struct of a third library's Set written through the same getter, and two ids. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/internal-getter-qualified-struct",
+    "match_contract": "InternalGetterQualifiedStructForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/internal-getter-qualified-struct/src/InternalGetterQualifiedStruct.sol",
+    "contract": "QualifiedStructTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.InternalGetterQualifiedStruct"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "qualifiedStructMatch",
+      "expr": "SolidCore.Solidity.Witness.InternalGetterQualifiedStruct.qualifiedStructMatchOn SolidCore.Solidity.SolcAstImport.InternalGetterQualifiedStruct.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "return-conditional-tuple-call",
+   "description": "CONDITIONAL RETURN WITH TUPLE-VALUED CALL BRANCHES: return c ? f(..) : g(..) where both branches return several values did not lower, because the conditional-return arm lowered each branch only as a plain value. A branch that is not a plain value is now lowered as its own return statement under the condition (if (c) return f(..); else return g(..);), matching solc's evaluation: the condition once, then only the chosen branch. Covers external calls with named arguments narrower than the parameters inside a library (both branches, a bubbled custom-error revert in one branch with the other branch still succeeding), internal tuple calls with a state write in one branch, a nested conditional with a checked underflow, and a side-effecting condition. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/return-conditional-tuple-call",
+    "match_contract": "ReturnConditionalTupleCallForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/return-conditional-tuple-call/src/ReturnConditionalTupleCall.sol",
+    "contract": "ConditionalTupleTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.ReturnConditionalTupleCall"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "conditionalTupleMatch",
+      "expr": "SolidCore.Solidity.Witness.ReturnConditionalTupleCall.conditionalTupleMatchOn SolidCore.Solidity.SolcAstImport.ReturnConditionalTupleCall.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tuple-assign-nested-call-arg",
+   "description": "TUPLE ASSIGNMENT FROM A CALL WITH A NESTED CALL ARGUMENT: (v, ok) = f(g(x)) to existing variables, with f internal or a library function, did not lower: the internal-call tuple-assignment arm lowered only call-free arguments (the declaration form did lower). When that arm declines, the nested argument calls are hoisted into temps in solc's left-to-right order (Stmt.argPositionHoist?, as for return f(g(x))) and the residual assignment is lowered by the same arm. Covers a using-for call on a storage pointer advancing a memory cursor as a named argument inside a loop, observable left-to-right argument order through a state trace, a call nested two deep in an argument, and a checked uint8 overflow inside an argument call. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-assign-nested-call-arg",
+    "match_contract": "TupleAssignNestedCallArgForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-assign-nested-call-arg/src/TupleAssignNestedCallArg.sol",
+    "contract": "TupleAssignTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleAssignNestedCallArg"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "tupleAssignMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleAssignNestedCallArg.tupleAssignMatchOn SolidCore.Solidity.SolcAstImport.TupleAssignNestedCallArg.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "local-base-interface-conversion",
+   "description": "LOCAL OF A BASE INTERFACE TYPE FROM A DERIVED VALUE: IBase b = derived; (implicit derived-to-base contract conversion in a local declaration) did not lower: the declaration coerced its initialiser with Expr.coreAsFromTy?, which has no inheritance information and rejects two different contract types (assignments, arguments and returns of the same value lowered). A contract-typed local initialised from another contract type (accepted by the typechecker against the inheritance graph) now lowers the value as is, the same address word. Covers a derived state variable, a parameter through two inheritance levels, an internal call result, and a conditional of explicit conversions, with external calls through the converted local. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/local-base-interface-conversion",
+    "match_contract": "LocalBaseInterfaceConversionForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/local-base-interface-conversion/src/LocalBaseInterfaceConversion.sol",
+    "contract": "BaseConversionTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.LocalBaseInterfaceConversion"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "baseConversionMatch",
+      "expr": "SolidCore.Solidity.Witness.LocalBaseInterfaceConversion.baseConversionMatchOn SolidCore.Solidity.SolcAstImport.LocalBaseInterfaceConversion.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "using-overload-call-receiver",
+   "description": "USING-FOR OVERLOAD ON TWO VALUE TYPES OVER ONE UNDERLYING TYPE, CALL-RESULT RECEIVER: k.asWide().read() with read overloaded on Narrow and Wide (both bytes32) silently called read(Narrow) (value masked to 160 bits), because the contract-code using expansion could not type the helper-renamed receiver call; the expansion scope now lists the inline library functions under their helper names. With overloads of different return types the typechecker also rejected the program as ambiguous (solc accepts): pathIsAdjacentAliasIn took any two adjacent single-name entries for a short/qualified alias pair, so a file-level value type was implicitly convertible to the next one declared; an alias pair now needs the second path to be longer and end in the first one's name, and the implicit conversion Narrow -> Wide is rejected like solc (invalid/AdjacentValueTypes.sol). Covers both overloads through attached and library-qualified call receivers, a chain of attached calls whose overload flips at each step, and the local-receiver form. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata and checks the rejection.",
+   "forge": {
+    "root": "tests/forge-harness/using-overload-call-receiver",
+    "match_contract": "UsingOverloadCallReceiverForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/using-overload-call-receiver/src/UsingOverloadCallReceiver.sol",
+    "contract": "OverloadReceiverTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver"
+   },
+   "solc_rejects": [
+    "tests/forge-harness/using-overload-call-receiver/invalid/AdjacentValueTypes.sol"
+   ],
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.UsingOverloadCallReceiver"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "overloadReceiverMatch",
+      "expr": "SolidCore.Solidity.Witness.UsingOverloadCallReceiver.overloadReceiverMatchOn SolidCore.Solidity.SolcAstImport.UsingOverloadCallReceiver.importedSourceUnit",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "adjacentValueTypesRejected",
+      "expr": "SolidCore.Solidity.Witness.UsingOverloadCallReceiver.adjacentValueTypesRejected",
+      "expect": "true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tuple-assign-external-call-receiver",
+   "description": "TUPLE ASSIGNMENT FROM AN EXTERNAL CALL ON A CALL RESULT: (r.a, r.b) = Registry.target({id: id}).pair({x: x, o: o}) to existing targets did not lower: the external-call tuple-assignment arm types the call from its receiver, and a receiver that is itself an internal call is not typed there (the declaration form did lower). When that arm declines, internal calls in the receiver and arguments are hoisted into temps in solc's order (receiver, then arguments left to right; Stmt.argPositionHoist?) and the residual assignment is lowered by the same arm. Covers memory struct field targets with named arguments through a library getter, a bubbled custom-error revert, and an internal-call receiver plus an internal-call argument whose order is observable through a state trace. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata under scripted responders.",
+   "forge": {
+    "root": "tests/forge-harness/tuple-assign-external-call-receiver",
+    "match_contract": "TupleAssignExternalCallReceiverForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/tuple-assign-external-call-receiver/src/TupleAssignExternalCallReceiver.sol",
+    "contract": "ReceiverCallTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.TupleAssignExternalCallReceiver"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "receiverCallMatch",
+      "expr": "SolidCore.Solidity.Witness.TupleAssignExternalCallReceiver.receiverCallMatchOn SolidCore.Solidity.SolcAstImport.TupleAssignExternalCallReceiver.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "calldata-aggregate-storage-copy",
+   "description": "CALLDATA AGGREGATE ASSIGNED TO STORAGE: m[k] = p, s = p and arr = xs with a calldata struct or array reverted with Panic(0) where solc copies: the storage write materialises its value under a dereference budget of nextMemory + 1, and every abiLazy validator wrapper of a calldata value consumes a unit too, so with no memory allocated the budget ran out. The budget now also counts the value's abiLazy wrappers (Runtime.storageMaterializedValue). Covers packed fields into a mapping value and a state struct, a dynamic array grown then shrunk (tail cleared), a struct with a dynamic member and a nested struct, a nested struct member alone, a fixed array, and a dirty uint16 field that reverts the copy with empty data. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/calldata-aggregate-storage-copy",
+    "match_contract": "CalldataAggregateStorageCopyForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/calldata-aggregate-storage-copy/src/CalldataAggregateStorageCopy.sol",
+    "contract": "CalldataCopyTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.CalldataAggregateStorageCopy"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "calldataCopyMatch",
+      "expr": "SolidCore.Solidity.Witness.CalldataAggregateStorageCopy.calldataCopyMatchOn SolidCore.Solidity.SolcAstImport.CalldataAggregateStorageCopy.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "fixed-bytes-cast-of-bit-op",
+   "description": "BYTESN CONVERSION OF A BIT OPERATION OF ANOTHER WIDTH: bytes4(bytes8(x) << k) converted first and shifted after, because the bytesN bit-op lowering looked through a conversion to the target width and lowered the inner bytes8 shift at 4 bytes. A conversion whose operand is a shift/bitwise subtree of another bytes width now lowers that subtree at its own width (with its lane cleanup) and converts the result, as solc. Covers narrowing after <<, >>, ~ and &, widening after <<, nested conversions, implicit widening of the converted value to bytes32, and a comparison. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/fixed-bytes-cast-of-bit-op",
+    "match_contract": "FixedBytesCastOfBitOpForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/fixed-bytes-cast-of-bit-op/src/FixedBytesCastOfBitOp.sol",
+    "contract": "CastOfBitOpTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.FixedBytesCastOfBitOp"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "castOfBitOpMatch",
+      "expr": "SolidCore.Solidity.Witness.FixedBytesCastOfBitOp.castOfBitOpMatchOn SolidCore.Solidity.SolcAstImport.FixedBytesCastOfBitOp.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bytesn-constant-typed-use",
+   "description": "BYTESN CONSTANT KEEPS ITS TYPE AT ITS USES: constants are inlined at their uses and Expr.constantUse kept the declared type only for integer constants, so bytes4 constant K = 0xaabbccdd became an untyped number literal: K << k at another width, (K << k) == bytes8(0), bytes8(K) and bytes32 r = K << k gave wrong values and bytes4(K8 << k) did not lower. A bytesN constant whose initialiser is a number literal is now inlined as bytesN(literal). Covers shifts, a comparison after shifting out, implicit widening to bytes32, explicit widening, masks and equality, file-level and library constants, a constant-only expression and indexing (with an out-of-range Panic). Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/bytesn-constant-typed-use",
+    "match_contract": "BytesNConstantTypedUseForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/bytesn-constant-typed-use/src/BytesNConstantTypedUse.sol",
+    "contract": "BytesConstantTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.BytesNConstantTypedUse"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "bytesConstantMatch",
+      "expr": "SolidCore.Solidity.Witness.BytesNConstantTypedUse.bytesConstantMatchOn SolidCore.Solidity.SolcAstImport.BytesNConstantTypedUse.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
+  },
+  {
+   "name": "storage-pointer-call-key-path",
+   "description": "STORAGE POINTER FROM A POINTER-ROOTED PATH WITH AN INTERNAL-CALL KEY: Entry storage e = $.entries[_key()] (with $ a storage-pointer local) lowered wrongly and writes through e reverted with Panic(0): the declaration's call-hoisting fallback re-lowered the residual path only with the state-rooted helper, which rejects a local root, so a later generic arm bound e to nothing and assigned it a value. The fallback now re-lowers a residual path rooted at a pointer local as the call-free form does (storageAliasDeclFromRefPathCore?). Covers field writes and named-argument read-modify-writes through the pointer with a checked underflow, a nested mapping written through the pointer with an internal-call key, and an array element through a pointer local with an internal-call index and an out-of-range Panic. Forge pins success and exact returndata bytes per step; the Lean witness replays the same calldata.",
+   "forge": {
+    "root": "tests/forge-harness/storage-pointer-call-key-path",
+    "match_contract": "StoragePointerCallKeyPathForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/storage-pointer-call-key-path/src/StoragePointerCallKeyPath.sol",
+    "contract": "PointerCallKeyTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StoragePointerCallKeyPath"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "pointerCallKeyMatch",
+      "expr": "SolidCore.Solidity.Witness.StoragePointerCallKeyPath.pointerCallKeyMatchOn SolidCore.Solidity.SolcAstImport.StoragePointerCallKeyPath.importedSourceUnit",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }
