@@ -8387,6 +8387,167 @@ def Expr.anfPathRoot? : Expr -> Option Name
   | Expr.index base _ => Expr.anfPathRoot? base
   | _ => none
 
+/-- True for unaliased scalar value types whose stack locals cannot be
+    indirectly mutated through storage/memory/calldata references. Excludes
+    reference/container types (`array`, `bytes`, `string`, `struct`, `tuple`,
+    `mapping`), unresolved `user` types, and function types (fail-closed). -/
+def Ty.isAnfScalarValue : Ty -> Bool
+  | Ty.bool
+  | Ty.address _
+  | Ty.uint _
+  | Ty.int _
+  | Ty.fixed _ _
+  | Ty.ufixed _ _
+  | Ty.bytesN _
+  | Ty.fixedBytes _
+  | Ty.enum _ _ => true
+  | _ => false
+
+/-- Conservative fallback filter for typing an earlier argument in
+    `Stmts.anfTempTypeEnv p1 ++ env` when `env` alone cannot type it:
+    only accept unaliased scalar value types, leaving reference-typed and
+    `Ty.user` expressions rooted at `p1` temps untouched (preserving their
+    storage/memory/calldata location and reference aliasing). -/
+def Ty.anfArgEnvFallback? (ty : Ty) : Option Ty :=
+  if Ty.isAnfScalarValue ty then some ty else none
+
+/-- True iff `t` is one of the fresh ANF temp names `anfHoistName k` allocated
+    in the half-open counter range `[c, c1)`. -/
+def isFreshAnfNameInRange (c c1 : Nat) (t : Name) : Bool :=
+  let rec go : Nat -> Nat -> Bool
+    | 0, _ => false
+    | n + 1, k => (t == anfHoistName k) || go n (k + 1)
+  go (c1 - c) c
+
+/-- True iff `pre` declares `target` at top level exactly once as a
+    single-binding, location-free scalar value temp. -/
+def Stmts.declaresFreshAnfValueTemp (target : Name) (pre : List Stmt) : Bool :=
+  let decls := pre.filter fun stmt =>
+    match stmt with
+    | Stmt.varDecl [binding] _ =>
+        binding.name == some target &&
+        binding.location.isNone &&
+        match binding.ty with
+        | some ty => Ty.isAnfScalarValue ty
+        | none => false
+    | _ => false
+  decls.length == 1
+
+mutual
+
+/-- Conservative syntactic check: true iff `e` mentions `target`. -/
+def Expr.mayTouchIdent (target : Name) : Expr -> Bool
+  | Expr.literal _ => false
+  | Expr.ident n => n == target
+  | Expr.typeName _ => false
+  | Expr.member base _ => Expr.mayTouchIdent target base
+  | Expr.index base key =>
+      Expr.mayTouchIdent target base || Expr.mayTouchIdent target key
+  | Expr.slice base a? b? =>
+      Expr.mayTouchIdent target base ||
+      (match a? with | some a => Expr.mayTouchIdent target a | none => false) ||
+      (match b? with | some b => Expr.mayTouchIdent target b | none => false)
+  | Expr.call callee args =>
+      Expr.mayTouchIdent target callee || Args.mayTouchIdent target args
+  | Expr.callWithOptions callee opts args =>
+      Expr.mayTouchIdent target callee ||
+      CallOptions.mayTouchIdent target opts ||
+      Args.mayTouchIdent target args
+  | Expr.newExpr _ args => Args.mayTouchIdent target args
+  | Expr.tuple items => TupleItems.mayTouchIdent target items
+  | Expr.array es => Exprs.mayTouchIdent target es
+  | Expr.enumFromUInt _ inner => Expr.mayTouchIdent target inner
+  | Expr.unary _ inner => Expr.mayTouchIdent target inner
+  | Expr.binary _ l r =>
+      Expr.mayTouchIdent target l || Expr.mayTouchIdent target r
+  | Expr.ternary c a b =>
+      Expr.mayTouchIdent target c ||
+      Expr.mayTouchIdent target a ||
+      Expr.mayTouchIdent target b
+  | Expr.assign lhs _ rhs =>
+      Expr.mayTouchIdent target lhs || Expr.mayTouchIdent target rhs
+  | Expr.payableConversion inner => Expr.mayTouchIdent target inner
+
+def Exprs.mayTouchIdent (target : Name) : List Expr -> Bool
+  | [] => false
+  | e :: rest => Expr.mayTouchIdent target e || Exprs.mayTouchIdent target rest
+
+def Args.mayTouchIdent (target : Name) : List Arg -> Bool
+  | [] => false
+  | Arg.positional e :: rest =>
+      Expr.mayTouchIdent target e || Args.mayTouchIdent target rest
+  | Arg.named _ e :: rest =>
+      Expr.mayTouchIdent target e || Args.mayTouchIdent target rest
+
+def CallOptions.mayTouchIdent (target : Name) : List CallOption -> Bool
+  | [] => false
+  | CallOption.named _ e :: rest =>
+      Expr.mayTouchIdent target e || CallOptions.mayTouchIdent target rest
+
+def TupleItems.mayTouchIdent (target : Name) : List TupleItem -> Bool
+  | [] => false
+  | TupleItem.hole :: rest => TupleItems.mayTouchIdent target rest
+  | TupleItem.value e :: rest =>
+      Expr.mayTouchIdent target e || TupleItems.mayTouchIdent target rest
+
+end
+
+mutual
+
+/-- Conservative syntactic check: true iff `s` mentions, binds, assigns, or
+    contains opaque assembly (`inlineAssembly`/`asmIdiom`/`modifierPlaceholder`)
+    that could touch `target`. Fail-closed on opaque statements. -/
+def Stmt.mayTouchIdent (target : Name) : Stmt -> Bool
+  | Stmt.empty => false
+  | Stmt.block stmts => Stmts.mayTouchIdent target stmts
+  | Stmt.varDecl bindings init? =>
+      bindings.any (fun b => b.name == some target) ||
+      (match init? with | some e => Expr.mayTouchIdent target e | none => false)
+  | Stmt.expr e => Expr.mayTouchIdent target e
+  | Stmt.ifElse c t f? =>
+      Expr.mayTouchIdent target c ||
+      Stmt.mayTouchIdent target t ||
+      (match f? with | some f => Stmt.mayTouchIdent target f | none => false)
+  | Stmt.whileLoop c body =>
+      Expr.mayTouchIdent target c || Stmt.mayTouchIdent target body
+  | Stmt.doWhile body c =>
+      Stmt.mayTouchIdent target body || Expr.mayTouchIdent target c
+  | Stmt.forLoop init? cond? post? body =>
+      (match init? with | some s => Stmt.mayTouchIdent target s | none => false) ||
+      (match cond? with | some e => Expr.mayTouchIdent target e | none => false) ||
+      (match post? with | some e => Expr.mayTouchIdent target e | none => false) ||
+      Stmt.mayTouchIdent target body
+  | Stmt.tryCatch call clauses =>
+      Expr.mayTouchIdent target call || CatchClauses.mayTouchIdent target clauses
+  | Stmt.tryCatchReturns call params body clauses =>
+      Expr.mayTouchIdent target call ||
+      params.any (fun p => p.name == some target) ||
+      Stmt.mayTouchIdent target body ||
+      CatchClauses.mayTouchIdent target clauses
+  | Stmt.emitEvent e => Expr.mayTouchIdent target e
+  | Stmt.revertCall e => Expr.mayTouchIdent target e
+  | Stmt.returnValues e? =>
+      match e? with | some e => Expr.mayTouchIdent target e | none => false
+  | Stmt.break => false
+  | Stmt.continue => false
+  | Stmt.unchecked body => Stmt.mayTouchIdent target body
+  | Stmt.inlineAssembly _ => true
+  | Stmt.asmIdiom _ => true
+  | Stmt.modifierPlaceholder => true
+
+def Stmts.mayTouchIdent (target : Name) : List Stmt -> Bool
+  | [] => false
+  | s :: rest => Stmt.mayTouchIdent target s || Stmts.mayTouchIdent target rest
+
+def CatchClauses.mayTouchIdent (target : Name) : List CatchClause -> Bool
+  | [] => false
+  | CatchClause.clause _ params body :: rest =>
+      params.any (fun p => p.name == some target) ||
+      Stmt.mayTouchIdent target body ||
+      CatchClauses.mayTouchIdent target rest
+
+end
+
 /-- Types of the temps a hoist prelude declares (single-binding `varDecl`s),
     so a residual that is a hoist temp can be typed. -/
 def Stmts.anfTempTypeEnv (pre : List Stmt) : TypeEnv :=
@@ -8845,8 +9006,16 @@ def Args.anfHoist
           match arg' with
           | Arg.positional e => e
           | Arg.named _ e => e
-        match Expr.abiTyWithInternalFunctionsEnv?
-            functions freeFunctions env argExpr with
+        let argTy? :=
+          match Expr.abiTyWithInternalFunctionsEnv?
+              functions freeFunctions env argExpr with
+          | some ty => some ty
+          | none =>
+              let argEnv := Stmts.anfTempTypeEnv p1 ++ env
+              (Expr.abiTyWithInternalFunctionsEnv?
+                  functions freeFunctions argEnv argExpr).bind
+                Ty.anfArgEnvFallback?
+        match argTy? with
         | some argTy =>
             -- A reference argument is a POINTER, not a value: copying it into
             -- a `memory` temp would pass the callee a copy (and cannot copy a
@@ -8863,10 +9032,26 @@ def Args.anfHoist
               match Expr.anfPathRoot? argExpr with
               | some root => storageNames.contains root
               | none => false
-            if isReference && !storageRooted &&
+            -- A bare compiler-generated scalar value temp freshly introduced by
+            -- `p1` (in `[c, c1)`), absent from `storageNames` and `env`, and
+            -- completely untouched by `p2` (fail-closed on assembly/mentions)
+            -- already holds the evaluated argument value; re-hoisting it into
+            -- another temp would only emit a redundant local alias.
+            let isFreshStableValueTemp :=
+              !isReference &&
+              Ty.isAnfScalarValue argTy &&
+              match argExpr with
+              | Expr.ident t =>
+                  !storageNames.contains t &&
+                  (TypeEnv.lookup? env t).isNone &&
+                  isFreshAnfNameInRange c c1 t &&
+                  Stmts.declaresFreshAnfValueTemp t p1 &&
+                  !Stmts.mayTouchIdent t p2
+              | _ => false
+            if (isReference && !storageRooted &&
                 (match argExpr with
                  | Expr.ident _ => true
-                 | _ => false) then
+                 | _ => false)) || isFreshStableValueTemp then
               (c2, p1 ++ p2, arg' :: rest')
             else
             let t := anfHoistName c2
