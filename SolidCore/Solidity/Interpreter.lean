@@ -3410,6 +3410,60 @@ def wordReplaceBitRange
     let valuePart := (SolidCore.Solidity.Shared.norm value % modulus) * shift
     SolidCore.Solidity.Shared.norm (currentNorm - currentPart + valuePart)
 
+/-- Bytes a value type narrower than a word occupies in its slot (solc
+    `Type::storageBytes`); `none` when it fills the word. Narrow `uintN`/`intN`
+    do not reach here: their width is carried by `StorageLayout.packedScalar`. -/
+def Ty.storageLaneBytes? : Ty -> Option Nat
+  | Ty.bool | Ty.enumStorage _ => some 1
+  | Ty.address => some 20
+  | Ty.fixedBytes size => if size < wordBytes then some size else none
+  | Ty.externalFunction => some 24
+  | Ty.internalFunction => some 8
+  | _ => none
+
+/-- Write a value type that is alone in its slot. solc's `update_storage_value`
+    replaces only the type's own bytes and keeps the rest of the word. -/
+def State.storeScalarWord (state : State) (slot : Word) (ty : Ty)
+    (word : Word) : State :=
+  match ty.storageLaneBytes? with
+  | some bytes =>
+      state.storeSlot slot
+        (wordReplaceBitRange 0 (bytes * 8) (state.loadSlot slot) word)
+  | none => state.storeSlot slot word
+
+@[simp] theorem State.storeScalarWord_uint256 (state : State) (slot word : Word) :
+    state.storeScalarWord slot Ty.uint256 word = state.storeSlot slot word := rfl
+
+@[simp] theorem State.storeScalarWord_int256 (state : State) (slot word : Word) :
+    state.storeScalarWord slot Ty.int256 word = state.storeSlot slot word := rfl
+
+/-- Replacing the low lane of a word whose other bits are zero is a whole-word
+    write. -/
+theorem wordReplaceBitRange_zero_of_clean {width : Nat} {current value : Word}
+    (hWidth : 0 < width) (hWord : width ≤ 256)
+    (hCurrent : SolidCore.Solidity.Shared.norm current < 2 ^ width)
+    (hValue : value < 2 ^ width) :
+    wordReplaceBitRange 0 width current value = value := by
+  have hPow : 2 ^ width ≤ 2 ^ 256 := Nat.pow_le_pow_right (by decide) hWord
+  have hNorm : SolidCore.Solidity.Shared.norm value = value :=
+    Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hValue hPow)
+  have hNe : (width == 0) = false := by
+    simpa using Nat.pos_iff_ne_zero.mp hWidth
+  simp only [wordReplaceBitRange, hNe, Bool.false_eq_true, if_false, Nat.pow_zero,
+    Nat.div_one, Nat.mul_one, hNorm, Nat.mod_eq_of_lt hCurrent, Nat.mod_eq_of_lt hValue,
+    Nat.sub_self, Nat.zero_add]
+
+/-- The lane write equals the whole-word write when the old word's bits above
+    the lane are zero (and the new word fits the lane). -/
+theorem State.storeScalarWord_of_clean {state : State} {slot word : Word}
+    {ty : Ty} {bytes : Nat} (hTy : ty.storageLaneBytes? = some bytes)
+    (hBytes : 0 < bytes) (hBytes' : bytes ≤ 32)
+    (hClean : SolidCore.Solidity.Shared.norm (state.loadSlot slot) < 2 ^ (bytes * 8))
+    (hWord : word < 2 ^ (bytes * 8)) :
+    state.storeScalarWord slot ty word = state.storeSlot slot word := by
+  simp only [State.storeScalarWord, hTy]
+  rw [wordReplaceBitRange_zero_of_clean (by omega) (by omega) hClean hWord]
+
 structure StorageBytesHeader where
   length : Nat
   long : Bool
@@ -3538,6 +3592,23 @@ def State.storeStorageBytesAt (state : State) (slot : Word)
   State.clearStorageBytesLongSlots written slot
     newLongChunks (oldLongChunks - newLongChunks)
 
+/-- Solidity reads the old bytes header before overwriting the value, so a
+    malformed one reverts the assignment with Panic(0x22). -/
+def State.assignStorageBytesAt (state : State) (slot : Word)
+    (bytes : List Byte) : Except RevertData State := do
+  let _ ← storageBytesHeader? (state.loadSlot slot)
+  pure (state.storeStorageBytesAt slot bytes)
+
+/-- With a valid old header, a checked assignment is the unchecked write. -/
+theorem State.assignStorageBytesAt_of_valid {state : State} {slot : Word}
+    {header : StorageBytesHeader}
+    (hHeader : storageBytesHeader? (state.loadSlot slot) = Except.ok header)
+    (bytes : List Byte) :
+    state.assignStorageBytesAt slot bytes =
+      Except.ok (state.storeStorageBytesAt slot bytes) := by
+  simp only [State.assignStorageBytesAt, hHeader]
+  rfl
+
 /-- Solidity validates the old bytes header before deleting the value. -/
 def State.deleteStorageBytesAt (state : State) (slot : Word) :
     Except RevertData State := do
@@ -3612,6 +3683,22 @@ def State.pushStorageByteAt (state : State) (slot : Word) (byte : Word) :
     -- required because all 32 payload bytes move to the hashed data area.
     let bytes ← State.loadStorageBytesAt state slot
     Except.ok (State.storeStorageBytesAt state slot (bytes ++ [normByte byte]))
+
+/-- `push()` without an argument: solc only raises the length, so a stale byte
+    already in the new lane stays. Crossing to the long form rebuilds the value
+    as a push of zero does. -/
+def State.pushEmptyStorageByteAt (state : State) (slot : Word) :
+    Except RevertData State := do
+  let headerWord := state.loadSlot slot
+  let header ← storageBytesHeader? headerWord
+  if header.long then
+    Except.ok (state.storeSlot slot (storageBytesLongHeader (header.length + 1)))
+  else if header.length < wordBytes - 1 then
+    Except.ok
+      (state.storeSlot slot
+        (wordReplaceBitRange 0 8 headerWord ((header.length + 1) * 2)))
+  else
+    State.pushStorageByteAt state slot 0
 
 def State.popStorageByteAt (state : State) (slot : Word) :
     Except RevertData State := do
@@ -3742,19 +3829,26 @@ def State.loadStructSlots (state : State) (slot : Word)
     (StorageLayouts.depth layouts + 1)
     state slot cursor layouts
 
-/-- Wide signed array-copy stores depend on the source location. Memory/value
-    copies sign-extend, while storage-to-storage copies clean the destination
-    word to the element width. Direct element writes use the packed RMW path. -/
+/-- A whole-array copy writes whole words: the first element of each slot also
+    clears the rest of the word, unlike a direct element write, which keeps it.
+    A signed element alone in its slot additionally depends on the source:
+    memory/value copies sign-extend, while storage-to-storage copies clean the
+    destination word to the element width. -/
 def State.storeWideSignedArrayCopyElement? (state : State) (slot : Word)
     (layout : StorageLayout) (value : Value) (signExtend : Bool := true) :
     Option (Except RevertData State) :=
   match layout with
-  | StorageLayout.packedScalar 0 bytes true Ty.int256 =>
-      if wordBytes / 2 < bytes && bytes < wordBytes then
+  | StorageLayout.scalar ty =>
+      some (do
+        let word ← coerceStorageWordAs ty value
+        Except.ok (state.storeSlot slot word))
+  | StorageLayout.packedScalar 0 bytes _ ty =>
+      if bytes < wordBytes then
         some (do
-          let word ← coerceStorageWordAs Ty.int256 value
+          let word ← coerceStorageWordAs ty value
           Except.ok (state.storeSlot slot
-            (if signExtend then word else word % (2 ^ (bytes * 8)))))
+            (if signExtend && wordBytes / 2 < bytes then word
+              else word % (2 ^ (bytes * 8)))))
       else none
   | _ => none
 
@@ -3765,7 +3859,7 @@ def State.storeStorageLayoutAt (state : State) (slot : Word)
   match layout with
   | StorageLayout.scalar ty => do
       let word ← coerceStorageWordAs ty value
-      Except.ok (state.storeSlot slot word)
+      Except.ok (state.storeScalarWord slot ty word)
   | StorageLayout.packedScalar offset bytes _ ty => do
       let word ← coerceStorageWordAs ty value
       let current := state.loadSlot slot
@@ -3782,12 +3876,12 @@ def State.storeStorageLayoutAt (state : State) (slot : Word)
   | StorageLayout.bytes =>
       match value with
       | Value.bytes bytes =>
-          Except.ok (State.storeStorageBytesAt state slot bytes)
+          State.assignStorageBytesAt state slot bytes
       | _ => Except.error RevertData.typeMismatch
   | StorageLayout.string =>
       match value with
       | Value.bytes bytes =>
-          Except.ok (State.storeStorageBytesAt state slot bytes)
+          State.assignStorageBytesAt state slot bytes
       | _ => Except.error RevertData.typeMismatch
   | StorageLayout.fixedArray size elementLayout =>
       match value with
@@ -4024,19 +4118,17 @@ def Runtime.storeStorageField (context : Context)
       Except.ok { runtime with state }
   | some StorageLayout.bytes =>
       match value with
-      | Value.bytes bytes =>
-          Except.ok
-            { runtime with
-              state :=
-                State.storeStorageBytesAt runtime.state field.slot bytes }
+      | Value.bytes bytes => do
+          let state ←
+            State.assignStorageBytesAt runtime.state field.slot bytes
+          Except.ok { runtime with state }
       | _ => Except.error RevertData.typeMismatch
   | some StorageLayout.string =>
       match value with
-      | Value.bytes bytes =>
-          Except.ok
-            { runtime with
-              state :=
-                State.storeStorageBytesAt runtime.state field.slot bytes }
+      | Value.bytes bytes => do
+          let state ←
+            State.assignStorageBytesAt runtime.state field.slot bytes
+          Except.ok { runtime with state }
       | _ => Except.error RevertData.typeMismatch
   | some layout@(StorageLayout.struct _) => do
       let state ←
@@ -4134,7 +4226,7 @@ def State.clearStorageLayoutAt (state : State) (slot : Word) :
     StorageLayout -> Except RevertData State
   | StorageLayout.scalar ty => do
       let defaultWord ← coerceStorageWordAs ty ty.defaultValue
-      Except.ok (state.storeSlot slot defaultWord)
+      Except.ok (state.storeScalarWord slot ty defaultWord)
   | StorageLayout.packedScalar offset bytes _ ty => do
       let defaultWord ← coerceStorageWordAs ty ty.defaultValue
       Except.ok
@@ -4193,16 +4285,14 @@ def State.clearDynamicArrayLayoutAt (state : State) (slot : Word)
     State.clearDynamicArrayLayoutSlots state slot elementLayout 0 length
   Except.ok (state.storeSlot slot 0)
 
-/-- Whole-array deletion clears every occupied slot, including the high
-    bytes left untouched by a direct narrow element write. Element deletion
-    and array pop continue to clear only the element's declared lane. -/
+/-- Whole-array deletion clears every occupied slot, including the bytes left
+    untouched by a direct narrow element write. Element deletion and array pop
+    continue to clear only the element's declared lane. -/
 def State.clearWideSignedArrayElement? (state : State) (slot : Word)
     (layout : StorageLayout) : Option State :=
   match layout with
-  | StorageLayout.packedScalar 0 bytes true Ty.int256 =>
-      if wordBytes / 2 < bytes && bytes < wordBytes then
-        some (state.storeSlot slot 0)
-      else none
+  | StorageLayout.scalar _
+  | StorageLayout.packedScalar 0 _ _ _ => some (state.storeSlot slot 0)
   | _ => none
 
 mutual
@@ -4227,7 +4317,11 @@ def StorageLayouts.clearDepth : List StorageLayout -> Nat
 
 end
 
-def State.clearStorageLayoutAtFuel :
+/-- `copyTail` selects the clearing of elements dropped when an array copy
+    shrinks its destination. solc does that through `clear_storage_range`, in
+    both pipelines: it zeroes whole slots where `delete` (legacy) zeroes only
+    each struct member's lane, and leaves an empty bytes/string slot alone. -/
+def State.clearStorageLayoutAtFuelMode (copyTail : Bool) :
     Nat -> State -> Word -> StorageLayout -> Except RevertData State
   | 0, state, slot, layout =>
       State.clearStorageLayoutAt state slot layout
@@ -4235,13 +4329,17 @@ def State.clearStorageLayoutAtFuel :
       match layout with
       | StorageLayout.scalar ty => do
           let defaultWord ← coerceStorageWordAs ty ty.defaultValue
-          Except.ok (state.storeSlot slot defaultWord)
+          Except.ok
+            (if copyTail then state.storeSlot slot 0
+              else state.storeScalarWord slot ty defaultWord)
       | StorageLayout.packedScalar offset bytes _ ty => do
           let defaultWord ← coerceStorageWordAs ty ty.defaultValue
           Except.ok
-            (state.storeSlot slot
-              (wordReplaceBitRange (offset * 8) (bytes * 8)
-                (state.loadSlot slot) defaultWord))
+            (if copyTail && offset == 0 then state.storeSlot slot 0
+              else
+                state.storeSlot slot
+                  (wordReplaceBitRange (offset * 8) (bytes * 8)
+                    (state.loadSlot slot) defaultWord))
       | StorageLayout.struct layouts => do
           let (state, _) ←
             layouts.foldlM
@@ -4252,16 +4350,19 @@ def State.clearStorageLayoutAtFuel :
                 let fieldSlot :=
                   normWord (SolidCore.Solidity.Shared.norm slot + offset)
                 let state ←
-                  State.clearStorageLayoutAtFuel fuel
+                  State.clearStorageLayoutAtFuelMode copyTail fuel
                     state fieldSlot layout
                 Except.ok
                   (state, nextCursor))
               (state, { slot := 0, offset := 0 })
           Except.ok state
-      | StorageLayout.bytes =>
-          State.deleteStorageBytesAt state slot
-      | StorageLayout.string =>
-          State.deleteStorageBytesAt state slot
+      | StorageLayout.bytes
+      | StorageLayout.string => do
+          let header ← storageBytesHeader? (state.loadSlot slot)
+          if copyTail && header.length == 0 then
+            Except.ok state
+          else
+            State.deleteStorageBytesAt state slot
       | StorageLayout.dynamicArray elementLayout => do
           let length := SolidCore.Solidity.Shared.norm (state.loadSlot slot)
           let state ←
@@ -4276,7 +4377,7 @@ def State.clearStorageLayoutAtFuel :
                   match State.clearWideSignedArrayElement?
                       state elementSlot elementSlotLayout with
                   | some cleared => Except.ok cleared
-                  | none => State.clearStorageLayoutAtFuel fuel state elementSlot elementSlotLayout
+                  | none => State.clearStorageLayoutAtFuelMode copyTail fuel state elementSlot elementSlotLayout
                 Except.ok state)
               state
           Except.ok (state.storeSlot slot 0)
@@ -4294,9 +4395,13 @@ def State.clearStorageLayoutAtFuel :
                 match State.clearWideSignedArrayElement?
                     state elementSlot elementSlotLayout with
                 | some cleared => Except.ok cleared
-                | none => State.clearStorageLayoutAtFuel fuel state elementSlot elementSlotLayout
+                | none => State.clearStorageLayoutAtFuelMode copyTail fuel state elementSlot elementSlotLayout
               Except.ok state)
             state
+
+def State.clearStorageLayoutAtFuel :
+    Nat -> State -> Word -> StorageLayout -> Except RevertData State :=
+  State.clearStorageLayoutAtFuelMode false
 
 def State.clearStorageLayoutAtDeep (state : State) (slot : Word)
     (layout : StorageLayout) : Except RevertData State :=
@@ -4313,7 +4418,8 @@ def State.clearDynamicArrayLayoutTail (state : State) (slot : Word)
           slot (start + offset) elementLayout with
         | some pair => Except.ok pair
         | none => Except.error RevertData.typeMismatch
-      State.clearStorageLayoutAtDeep state
+      State.clearStorageLayoutAtFuelMode true
+        (StorageLayout.clearDepth elementSlotLayout) state
         elementSlot elementSlotLayout)
     state
 
@@ -5112,12 +5218,12 @@ def Runtime.storageArrayPush (context : Context)
             state := state.storeSlot field.slot (normWord rawLength) }
     | some StorageLayout.bytes
     | some StorageLayout.string => do
-        let word ←
-          match value? with
-          | some value => coerceStorageWordAs (Ty.fixedBytes 1) value
-          | none => Except.ok 0
         let state ←
-          State.pushStorageByteAt runtime.state field.slot word
+          match value? with
+          | some value => do
+              let word ← coerceStorageWordAs (Ty.fixedBytes 1) value
+              State.pushStorageByteAt runtime.state field.slot word
+          | none => State.pushEmptyStorageByteAt runtime.state field.slot
         Except.ok
           { runtime with state }
     | none => do
@@ -5228,11 +5334,12 @@ def Runtime.storageArrayPushAt
                 state := state.storeSlot slot (normWord rawLength) }
         | StorageLayout.bytes
         | StorageLayout.string => do
-            let word ←
+            let state ←
               match value? with
-              | some value => coerceStorageWordAs (Ty.fixedBytes 1) value
-              | none => Except.ok 0
-            let state ← State.pushStorageByteAt runtime.state slot word
+              | some value => do
+                  let word ← coerceStorageWordAs (Ty.fixedBytes 1) value
+                  State.pushStorageByteAt runtime.state slot word
+              | none => State.pushEmptyStorageByteAt runtime.state slot
             Except.ok { runtime with state }
         | _ => Except.error RevertData.typeMismatch
 

@@ -16435,6 +16435,55 @@
      }
     ]
    }
+  },
+  {
+   "name": "storage-dirty-writes",
+   "description": "WRITES OVER DIRTY STORAGE WORDS: Forge plants words Solidity never produces with vm.store and checks solc/EVM word-exact writes: a value narrower than 32 bytes alone in its slot (bool, uint8, address, bytes4, enum, contract mapping values; address and uint160 array elements, push and pop; delete) keeps the rest of the word; a whole-array copy or delete writes whole words, as does the cleanup of elements dropped by a shrinking copy; a bytes/string assignment over a malformed length header (word 11, 63, 64) reverts Panic(0x22) as a state variable, mapping value, struct member, array element and pushed element, and a valid old header is overwritten; bytes push() without an argument leaves the new byte as it was. The Lean witness replays the same calls on the same planted words.",
+   "forge": {
+    "root": "tests/forge-harness/storage-dirty-writes",
+    "match_contract": "StorageDirtyWritesForgeTest",
+    "match_test": "test*",
+    "quiet": true
+   },
+   "solc_import": {
+    "source": "tests/forge-harness/storage-dirty-writes/src/StorageDirtyWrites.sol",
+    "contract": "StorageDirtyWritesTarget",
+    "namespace": "SolidCore.Solidity.SolcAstImport.StorageDirtyWrites"
+   },
+   "lean": {
+    "imports": [
+     "SolidCore.Solidity.Checked",
+     "SolidCore.Witness.Checked",
+     "SolidCore.Witness.StorageDirtyWrites"
+    ],
+    "evals": [
+     {
+      "label": "importedContractAccepted",
+      "expr": "SolidCore.Solidity.SolcAstImport.StorageDirtyWrites.importedContractAccepted",
+      "expect": "true"
+     },
+     {
+      "label": "mappingValueMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageDirtyWrites.rowsMatchOn SolidCore.Solidity.SolcAstImport.StorageDirtyWrites.importedSourceUnit SolidCore.Solidity.Witness.StorageDirtyWrites.mappingValueRows",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "arrayElementMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageDirtyWrites.rowsMatchOn SolidCore.Solidity.SolcAstImport.StorageDirtyWrites.importedSourceUnit SolidCore.Solidity.Witness.StorageDirtyWrites.arrayElementRows",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "wholeArrayMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageDirtyWrites.rowsMatchOn SolidCore.Solidity.SolcAstImport.StorageDirtyWrites.importedSourceUnit SolidCore.Solidity.Witness.StorageDirtyWrites.wholeArrayRows",
+      "expect": "Except.ok true"
+     },
+     {
+      "label": "byteArrayHeaderMatch",
+      "expr": "SolidCore.Solidity.Witness.StorageDirtyWrites.rowsMatchOn SolidCore.Solidity.SolcAstImport.StorageDirtyWrites.importedSourceUnit SolidCore.Solidity.Witness.StorageDirtyWrites.byteArrayHeaderRows",
+      "expect": "Except.ok true"
+     }
+    ]
+   }
   }
  ]
 }

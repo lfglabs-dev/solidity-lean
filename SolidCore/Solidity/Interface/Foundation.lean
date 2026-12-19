@@ -2654,22 +2654,24 @@ def Ty.toCoreStorageLayout? : Ty -> Option CoreStorageLayout
   | Ty.mapping keyTy valueTy => do
       let key ← Ty.toCoreMappingKey? keyTy
       let value ← Ty.toCoreStorageLayout? valueTy
-      -- A narrow SIGNED int mapping value occupies only its low `bits/8` bytes of
-      -- the value slot; solc masks the store to that width, so the high bytes of
-      -- the sign-extended word stay zero (`mv[k] = int8(-1)` writes 0xff, not
-      -- 0xff..ff). The width-erased `scalar int256` from `toCoreStorageLayout?`
-      -- would store the FULL sign-extended word and corrupt the slot. Standalone
-      -- and struct/array-member narrow ints already mask (via the `StorageField`
-      -- record / packed member layout); a bare mapping value has neither, so
-      -- carry the lane width here as a `packedScalar 0 (bits/8) signed` layout
-      -- (unsigned narrow ints and enums fit their low bytes already, so they need
-      -- no change and keep the plain `scalar` layout).
+      -- A narrow int mapping value occupies only its low `bits/8` bytes of the
+      -- value slot; solc masks the store to that width and keeps the other bytes
+      -- of the old word, and masks the load (`mv[k] = int8(-1)` writes 0xff, not
+      -- 0xff..ff). The width-erased `scalar` from `toCoreStorageLayout?` cannot
+      -- express that. Standalone and struct/array-member narrow ints carry their
+      -- lane on the `StorageField` record / packed member layout; a bare mapping
+      -- value has neither, so carry it here as `packedScalar 0 (bits/8)`.
       let value :=
         match valueTy with
         | Ty.int bits =>
             if 0 < bits && bits < 256 && bits % 8 == 0 then
               SolidCore.Solidity.Source.StorageLayout.packedScalar
                 0 (bits / 8) true SolidCore.Solidity.Source.Ty.int256
+            else value
+        | Ty.uint bits =>
+            if 0 < bits && bits < 256 && bits % 8 == 0 then
+              SolidCore.Solidity.Source.StorageLayout.packedScalar
+                0 (bits / 8) false SolidCore.Solidity.Source.Ty.uint256
             else value
         | _ => value
       some (SolidCore.Solidity.Source.StorageLayout.mapping key value)
@@ -2704,9 +2706,9 @@ def Ty.toCoreStorageMemberLayout? (ty : Ty) :
 
 /-- Array elements of at most 16 bytes pack multiple values into one slot.
     Wider elementary elements occupy a fresh slot. A direct write to a wide
-    signed element masks to its source width, while a whole-array copy can
-    store the sign-extended word. Retain the width for the direct-write path;
-    the copy path handles sign extension separately. -/
+    integer element masks to its source width, while a whole-array copy stores
+    the whole (sign-extended) word. Retain the width for the direct-write path;
+    the copy path handles whole words separately. -/
 def Ty.toCoreStorageArrayElementLayout? (ty : Ty) :
     Option CoreStorageLayout :=
   match Ty.storageEnumMax? ty,
@@ -2717,7 +2719,9 @@ def Ty.toCoreStorageArrayElementLayout? (ty : Ty) :
           (SolidCore.Solidity.Source.Ty.enumStorage maxValue))
   | none, some widthBytes, some scalar =>
       if widthBytes <= SolidCore.Solidity.Source.wordBytes / 2 ||
-          Ty.storagePackedSigned ty then
+          Ty.storagePackedSigned ty ||
+          (widthBytes < SolidCore.Solidity.Source.wordBytes &&
+            scalar == SolidCore.Solidity.Source.Ty.uint256) then
         some
           (SolidCore.Solidity.Source.StorageLayout.packedScalar
             0 widthBytes (Ty.storagePackedSigned ty) scalar)
