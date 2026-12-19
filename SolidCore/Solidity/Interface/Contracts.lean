@@ -1394,6 +1394,9 @@ def StateVarDecl.publicGetterBodyExpr
       match returnTy with
       | Ty.bytes | Ty.string =>
           SolidCore.Solidity.Source.Expr.storageBytes name
+      -- A header read of a bare `bytesN` field is its `.length`, not its value.
+      | Ty.bytesN _ | Ty.fixedBytes _ =>
+          SolidCore.Solidity.Source.Expr.storageIdent name
       | _ => SolidCore.Solidity.Source.Expr.storage name
   | _ :: _ =>
       SolidCore.Solidity.Source.Expr.storagePath name path
